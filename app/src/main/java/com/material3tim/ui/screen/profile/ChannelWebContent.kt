@@ -53,6 +53,30 @@ private tailrec fun Context.findActivity(): Activity? = when (this) {
     else -> null
 }
 
+/** Cookie 属性字段，不能当成独立 cookie 名设置。 */
+private val cookieAttributeNames = setOf(
+    "path", "domain", "expires", "max-age", "samesite", "secure", "httponly", "priority",
+)
+
+/**
+ * 把 TBS / TIM 返回的 Cookie 请求头写入系统 WebView。
+ * - 只把 name=value 作为独立 cookie，跳过 Path/Domain/Expires 等属性；
+ * - 统一补 `Domain=.qq.com; Path=/`：频道页会在 pd.qq.com / qun.qq.com 等子域间跳转，
+ *   只按 pd.qq.com host-only 设置会丢登录态。
+ */
+private fun applyCookieHeaderToSystemWebView(header: String) {
+    header.split(';').forEach { part ->
+        val trimmed = part.trim()
+        if (trimmed.isEmpty() || !trimmed.contains('=')) return@forEach
+        val name = trimmed.substringBefore('=').trim().lowercase()
+        if (name in cookieAttributeNames) return@forEach
+        CookieManager.getInstance().setCookie(
+            "https://pd.qq.com/",
+            "$trimmed; Domain=.qq.com; Path=/",
+        )
+    }
+}
+
 /**
  * 频道 WebView 内容：复用 TIM 进程内 WebView Cookie（与宿主内置浏览器共用登录态）。
  * 顶部进度条只在本页内展示；返回键优先回退 H5 历史，再退回上一页。
@@ -74,15 +98,13 @@ internal fun ChannelWebContent(
             runCatching { com.material3tim.data.source.AppDataSources.messageSource?.channelWebCookie(CHANNELS_URL) }
                 .getOrNull()
         }
-        android.util.Log.i("Material3Tim", "channelWeb: inject cookie len=${cookie?.length ?: 0}")
+        android.util.Log.i(
+            "Material3Tim",
+            "channelWeb: inject cookie len=${cookie?.length ?: 0} hasSkey=${cookie?.contains("skey=") == true}",
+        )
         CookieManager.getInstance().setAcceptCookie(true)
         if (!cookie.isNullOrBlank()) {
-            cookie.split(";").forEach { part ->
-                val trimmed = part.trim()
-                if (trimmed.contains("=") && trimmed.isNotEmpty()) {
-                    CookieManager.getInstance().setCookie(CHANNELS_URL, trimmed)
-                }
-            }
+            applyCookieHeaderToSystemWebView(cookie)
             CookieManager.getInstance().flush()
         }
         controller.webView?.loadUrl(CHANNELS_URL)

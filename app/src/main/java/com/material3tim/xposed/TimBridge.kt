@@ -879,25 +879,47 @@ internal object TimBridge {
     fun channelWebCookie(url: String): String? {
         if (!isHost) return null
         val cl = hostClassLoader() ?: return null
+        fun hasAuth(cookie: String?): Boolean =
+            !cookie.isNullOrBlank() &&
+                (cookie.contains("skey=") || cookie.contains("p_skey="))
         return try {
-            val clz = Class.forName(
-                "com.tencent.mobileqq.webview.swift.component.SwiftBrowserCookieMonster",
-                false,
-                cl,
-            )
-            val cookie = clz.getMethod("r", String::class.java).invoke(null, url) as? String
-            Log.i(TAG, "channelWeb: cookie(url=$url) len=${cookie?.length ?: 0}")
-            if (!cookie.isNullOrBlank()) {
-                cookie
-            } else {
-                // 兜底：直接读 TBS CookieManager（与内置浏览器同一存储）。
+            val direct = runCatching {
+                val clz = Class.forName(
+                    "com.tencent.mobileqq.webview.swift.component.SwiftBrowserCookieMonster",
+                    false,
+                    cl,
+                )
+                clz.getMethod("r", String::class.java).invoke(null, url) as? String
+            }.getOrNull()
+            Log.i(TAG, "channelWeb: cookie(url=$url) len=${direct?.length ?: 0} auth=${hasAuth(direct)}")
+            if (hasAuth(direct)) return direct
+
+            // 兜底 1：TBS CookieManager（与内置浏览器同一存储）。
+            val tbsCookie = runCatching {
                 val mgrClz = Class.forName("com.tencent.smtt.sdk.CookieManager", false, cl)
                 val mgr = mgrClz.getMethod("getInstance").invoke(null)
-                val tbsCookie = mgr.javaClass.getMethod("getCookie", String::class.java)
+                mgr.javaClass.getMethod("getCookie", String::class.java)
                     .invoke(mgr, url) as? String
-                Log.i(TAG, "channelWeb: tbs cookie len=${tbsCookie?.length ?: 0}")
-                tbsCookie
-            }
+            }.getOrNull()
+            Log.i(TAG, "channelWeb: tbs cookie len=${tbsCookie?.length ?: 0} auth=${hasAuth(tbsCookie)}")
+            if (hasAuth(tbsCookie)) return tbsCookie
+
+            // 兜底 2：TBS / CookieMonster 都没有登录态时（常见于用户从未打开过 TIM 内置浏览器，
+            // TBS Cookie 存储为空），从 TicketManager / pskey 服务直接组装 qq.com 域 Cookie。
+            // 这与群公告 H5 的鉴权候选同一套来源，能覆盖内置 WebView 冷启动场景。
+            val authCandidates = runCatching { resolveMannounceAuth() }.getOrDefault(emptyList())
+            val authCookie = authCandidates
+                .map { it.first }
+                // 频道 H5 取 p_skey 的优先级高于 skey；只有 skey 的候选作为次选。
+                .firstOrNull { it.contains("p_skey=") }
+                ?: authCandidates.map { it.first }.firstOrNull(::hasAuth)
+                ?: authCandidates.firstOrNull()?.first
+            Log.i(
+                TAG,
+                "channelWeb: fallback authCandidates=${authCandidates.size} " +
+                    "len=${authCookie?.length ?: 0} auth=${hasAuth(authCookie)}",
+            )
+            direct?.takeIf { it.isNotBlank() } ?: tbsCookie?.takeIf { it.isNotBlank() } ?: authCookie
         } catch (t: Throwable) {
             Log.w(TAG, "channelWeb: cookie failed ${t.javaClass.simpleName} ${t.message}")
             null
@@ -13533,7 +13555,7 @@ internal object TimBridge {
                 }
                 defaultValueFor(method.returnType)
             }
-            val domains = arrayOf("qun.qq.com", "web.qun.qq.com", "qq.com")
+            val domains = arrayOf("qun.qq.com", "web.qun.qq.com", "qq.com", "pd.qq.com")
             service.javaClass.methods
                 .firstOrNull { it.name == "getPskey" && it.parameterCount == 2 }
                 ?.invoke(service, domains, callback)
