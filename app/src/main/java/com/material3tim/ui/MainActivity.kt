@@ -20,6 +20,7 @@ import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.displayCutout
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.systemBars
@@ -28,7 +29,9 @@ import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.PagerDefaults.flingBehavior
 import androidx.compose.foundation.pager.PagerDefaults.pageNestedScrollConnection
 import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
@@ -48,10 +51,15 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.UriHandler
 import androidx.compose.ui.unit.Density
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.IntOffset
 import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.Dispatchers
@@ -72,9 +80,14 @@ import com.material3tim.data.repository.ChatRepository
 import com.material3tim.data.repository.LiveChats
 import com.material3tim.data.repository.LiveContacts
 import com.material3tim.data.repository.LiveProfile
+import com.material3tim.ui.LocalUiMode
+import com.material3tim.ui.UiMode
 import com.material3tim.data.source.AppDataSources
-import com.material3tim.ui.component.bottombar.AccountSwitchPopup
 import com.material3tim.ui.component.bottombar.BottomBar
+import com.material3tim.ui.component.material.OffsetAnchoredExpressiveMenu
+import com.material3tim.ui.component.miuix.glass.GlassMenuEntry
+import com.material3tim.ui.component.miuix.glass.GlassMenuHost
+import com.material3tim.ui.component.miuix.glass.GlassMenuState
 import com.material3tim.ui.component.bottombar.LauncherFloatingBottomBar
 import com.material3tim.ui.component.bottombar.MainPagerState
 import com.material3tim.ui.component.bottombar.NavigationBadgeState
@@ -228,22 +241,16 @@ fun MainScreen(
     val accountSource = AppDataSources.accountSource
     var showAccountSwitcher by remember { mutableStateOf(false) }
     var switchAccounts by remember { mutableStateOf<List<AccountEntry>>(emptyList()) }
-    val onProfileLongPress: () -> Unit = {
-        if (accountSource == null) {
-            Toast.makeText(
-                localContext,
-                R.string.account_switch_unavailable,
-                Toast.LENGTH_SHORT,
-            ).show()
-        } else {
-            accountScope.launch {
-                val loaded = withContext(Dispatchers.IO) {
-                    runCatching { accountSource.listAccounts() }.getOrNull().orEmpty()
-                }
-                switchAccounts = loaded
-                showAccountSwitcher = true
-            }
-        }
+    // Miuix 走现有 GlassMenuHost（与聊天卡片长按菜单同一套）；M3E 走 OffsetAnchoredExpressiveMenu。
+    val accountGlassMenu = remember { GlassMenuState() }
+    val accountMenuOwner = remember { Any() }
+    val menuDensity = LocalDensity.current
+    val menuConfiguration = LocalConfiguration.current
+    val menuAnchorX = with(menuDensity) {
+        (menuConfiguration.screenWidthDp * 5 / 6).dp.roundToPx()
+    }
+    val menuAnchorY = with(menuDensity) {
+        (menuConfiguration.screenHeightDp.dp - 96.dp).roundToPx()
     }
     val onSelectAccount: (AccountEntry) -> Unit = select@ { account ->
         showAccountSwitcher = false
@@ -284,6 +291,56 @@ fun MainScreen(
             if (newProfile != null) LiveProfile.update(newProfile)
             withContext(Dispatchers.IO) { runCatching { LiveChats.refresh() } }
             runCatching { localView.context.findHostActivity()?.recreate() }
+        }
+    }
+
+    val onProfileLongPress: () -> Unit = {
+        if (accountSource == null) {
+            Toast.makeText(
+                localContext,
+                R.string.account_switch_unavailable,
+                Toast.LENGTH_SHORT,
+            ).show()
+        } else {
+            accountScope.launch {
+                val loaded = withContext(Dispatchers.IO) {
+                    runCatching { accountSource.listAccounts() }.getOrNull().orEmpty()
+                }
+                if (uiMode == UiMode.Miuix) {
+                    val entries = if (loaded.isEmpty()) {
+                        listOf(
+                            GlassMenuEntry(
+                                label = "未找到可切换账号",
+                                enabled = false,
+                                onClick = {},
+                            ),
+                        )
+                    } else {
+                        loaded.map { account ->
+                            GlassMenuEntry(
+                                label = account.displayName +
+                                    if (account.isCurrent) " · 当前" else "",
+                                onClick = { onSelectAccount(account) },
+                            )
+                        }
+                    }
+                    accountGlassMenu.show(
+                        owner = accountMenuOwner,
+                        anchorBounds = Rect(
+                            menuAnchorX.toFloat(),
+                            menuAnchorY.toFloat(),
+                            menuAnchorX + 1f,
+                            menuAnchorY + 1f,
+                        ),
+                        entries = entries,
+                        backdrop = null,
+                        onDismiss = { },
+                    )
+                } else {
+                    switchAccounts = loaded
+                    showAccountSwitcher = true
+                }
+            }
         }
     }
     val interceptPagerGestures = pagerMode == PagerInterceptionMode.CrossAxis
@@ -340,6 +397,7 @@ fun MainScreen(
     CompositionLocalProvider(
         LocalMainPagerState provides mainPagerState
     ) {
+        Box(modifier = Modifier.fillMaxSize()) {
         val contentReady = rememberContentReady()
         // 新 API：pagerGestureOverride 需要与 HorizontalPager 共用同一个 flingBehavior。
         val pagerFlingBehavior = flingBehavior(
@@ -465,12 +523,41 @@ fun MainScreen(
             }
         }
 
-        AccountSwitchPopup(
-            visible = showAccountSwitcher,
-            accounts = switchAccounts,
-            onDismiss = { showAccountSwitcher = false },
-            onSelect = onSelectAccount,
-        )
+        when (uiMode) {
+            UiMode.Material -> if (showAccountSwitcher) {
+                OffsetAnchoredExpressiveMenu(
+                    expanded = true,
+                    onDismissRequest = { showAccountSwitcher = false },
+                    anchorOffset = IntOffset(menuAnchorX, menuAnchorY),
+                ) {
+                    if (switchAccounts.isEmpty()) {
+                        DropdownMenuItem(
+                            text = { Text("未找到可切换账号") },
+                            enabled = false,
+                            onClick = {},
+                        )
+                    } else {
+                        switchAccounts.forEach { account ->
+                            DropdownMenuItem(
+                                text = {
+                                    Text(
+                                        account.displayName +
+                                            if (account.isCurrent) " · 当前" else "",
+                                    )
+                                },
+                                onClick = {
+                                    showAccountSwitcher = false
+                                    onSelectAccount(account)
+                                },
+                            )
+                        }
+                    }
+                }
+            }
+
+            UiMode.Miuix -> GlassMenuHost(accountGlassMenu)
+        }
+        }
     }
 }
 
