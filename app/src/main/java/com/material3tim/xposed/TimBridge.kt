@@ -15773,13 +15773,11 @@ internal object TimBridge {
                 emptyList()
             }
             val merged = (normalRequests + filteredRequests)
-                // 先按「pending 优先 + 新申请优先」排序，再按「方向 + 用户」去重：
+                // 纯按时间从新到旧排序（不再按「未处理优先」置顶）：
+                // 已处理的较新申请应该出现在未处理的旧申请上方，避免用户误以为只加载了老申请。
                 // 同一用户可能因重复申请留下多条 BuddyReq（reqTime 不同），
-                // 若只按 uid+reqTime 去重仍会出现两条相同 id 的「收到」申请，
-                // Miuix/M3E LazyColumn 的 key 就会重复并崩溃（Key "incoming:u_xxx" was already used）。
-                .sortedWith(
-                    compareBy({ it.state != FriendRequestState.PENDING }, { -it.timeMillis }),
-                )
+                // 排序后按「方向 + 用户」去重，保留最新的那条。
+                .sortedByDescending { it.timeMillis }
                 .distinctBy { req ->
                     val who = req.uid.ifBlank { req.uin.ifBlank { req.id } }.lowercase()
                     "${req.isIncoming}:$who"
