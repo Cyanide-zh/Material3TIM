@@ -90,6 +90,7 @@ import com.material3tim.ui.LocalUiMode
 import com.material3tim.ui.UiMode
 import com.material3tim.data.source.AppDataSources
 import com.material3tim.ui.component.bottombar.BottomBar
+import top.yukonga.miuix.kmp.theme.MiuixTheme as MiuixThemeColors
 import com.material3tim.ui.component.material.OffsetAnchoredExpressiveMenu
 import com.material3tim.ui.component.miuix.glass.GlassMenuEntry
 import com.material3tim.ui.component.miuix.glass.GlassMenuHost
@@ -252,6 +253,7 @@ fun MainScreen(
     // Miuix 走现有 GlassMenuHost（与聊天卡片长按菜单同一套）；M3E 走 OffsetAnchoredExpressiveMenu。
     val accountGlassMenu = remember { GlassMenuState() }
     val accountMenuOwner = remember { Any() }
+    val accountMiuixHighlightColor = MiuixThemeColors.colorScheme.primary
     val menuDensity = LocalDensity.current
     val accountGlassAnchor = rememberGlassPopupAnchor()
     var rootSize by remember { mutableStateOf(IntSize.Zero) }
@@ -334,6 +336,11 @@ fun MainScreen(
                             GlassMenuEntry(
                                 label = account.displayName +
                                     if (account.isCurrent) " · 当前" else "",
+                                contentColor = if (account.isCurrent) {
+                                    accountMiuixHighlightColor
+                                } else {
+                                    null
+                                },
                                 onClick = { onSelectAccount(account) },
                             )
                         }
@@ -556,8 +563,13 @@ fun MainScreen(
                             SelectableDropdownMenuItem(
                                 text = {
                                     Text(
-                                        account.displayName +
+                                        text = account.displayName +
                                             if (account.isCurrent) " · 当前" else "",
+                                        color = if (account.isCurrent) {
+                                            MaterialTheme.colorScheme.primary
+                                        } else {
+                                            MaterialTheme.colorScheme.onSurface
+                                        },
                                     )
                                 },
                                 selected = account.isCurrent,
