@@ -31,6 +31,8 @@ import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.VolunteerActivism
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -72,7 +74,8 @@ fun ProfileMiuix(
     navigator: Navigator,
     bottomInnerPadding: Dp,
 ) {
-    val profile = ChatRepository.profile
+    val liveProfile by com.material3tim.data.repository.LiveProfile.flow.collectAsStateWithLifecycle()
+    val profile = liveProfile ?: ChatRepository.profile
     val context = LocalContext.current
     val scrollBehavior = MiuixScrollBehavior()
     val listState = rememberLazyListState()

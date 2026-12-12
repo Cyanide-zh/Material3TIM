@@ -1,6 +1,9 @@
 package com.material3tim.ui
 
 import android.annotation.SuppressLint
+import android.app.Activity
+import android.content.Context
+import android.content.ContextWrapper
 import android.content.Intent
 import android.os.Bundle
 import android.os.SystemClock
@@ -34,7 +37,10 @@ import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -42,11 +48,16 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.UriHandler
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -56,9 +67,13 @@ import androidx.navigationevent.compose.NavigationBackHandler
 import androidx.navigationevent.compose.rememberNavigationEventState
 import com.material3tim.BuildConfig
 import com.material3tim.R
+import com.material3tim.data.model.AccountEntry
 import com.material3tim.data.repository.ChatRepository
 import com.material3tim.data.repository.LiveChats
+import com.material3tim.data.repository.LiveContacts
+import com.material3tim.data.repository.LiveProfile
 import com.material3tim.data.source.AppDataSources
+import com.material3tim.ui.component.bottombar.AccountSwitchPopup
 import com.material3tim.ui.component.bottombar.BottomBar
 import com.material3tim.ui.component.bottombar.LauncherFloatingBottomBar
 import com.material3tim.ui.component.bottombar.MainPagerState
@@ -73,6 +88,7 @@ import com.material3tim.ui.navigation3.rememberNavigator
 import com.material3tim.ui.screen.about.AboutScreen
 import com.material3tim.ui.screen.chat.ChatDetailScreen
 import com.material3tim.ui.screen.chat.ChatInfoScreen
+import com.material3tim.ui.screen.chat.ChatMessagePreviewCache
 import com.material3tim.ui.screen.chat.ChatPager
 import com.material3tim.ui.screen.colorpalette.ColorPaletteScreen
 import com.material3tim.ui.screen.contacts.ContactDetailScreen
@@ -203,6 +219,72 @@ fun MainScreen(
     )
     val pagerMode = PagerInterceptionMode.entries.getOrElse(pagerInterceptionMode) {
         PagerInterceptionMode.Native
+    }
+
+    // ---- 多账号切换：长按底栏「我的」 ----
+    val accountScope = rememberCoroutineScope()
+    val localContext = LocalContext.current
+    val localView = LocalView.current
+    val accountSource = AppDataSources.accountSource
+    var showAccountSwitcher by remember { mutableStateOf(false) }
+    var switchAccounts by remember { mutableStateOf<List<AccountEntry>>(emptyList()) }
+    val onProfileLongPress: () -> Unit = {
+        if (accountSource == null) {
+            Toast.makeText(
+                localContext,
+                R.string.account_switch_unavailable,
+                Toast.LENGTH_SHORT,
+            ).show()
+        } else {
+            accountScope.launch {
+                val loaded = withContext(Dispatchers.IO) {
+                    runCatching { accountSource.listAccounts() }.getOrNull().orEmpty()
+                }
+                switchAccounts = loaded
+                showAccountSwitcher = true
+            }
+        }
+    }
+    val onSelectAccount: (AccountEntry) -> Unit = select@ { account ->
+        showAccountSwitcher = false
+        if (account.isCurrent) return@select
+        accountScope.launch {
+            val started = withContext(Dispatchers.IO) {
+                runCatching { accountSource?.switchAccount(account.uin) == true }.getOrDefault(false)
+            }
+            if (!started) {
+                Toast.makeText(
+                    localContext,
+                    R.string.account_switch_failed,
+                    Toast.LENGTH_SHORT,
+                ).show()
+                return@launch
+            }
+            // 立即清掉旧账号的会话/预览缓存；资料等新账号 profile 轮询到再替换，
+            // 避免短暂显示独立 App 的示例「Linx」头像。
+            LiveChats.update(null)
+            LiveContacts.update(null)
+            ChatMessagePreviewCache.clear()
+            withContext(Dispatchers.IO) {
+                runCatching { accountSource?.resetAfterAccountSwitch() }
+            }
+            // TIM 切换是异步的：轮询到新账号资料后刷新，再重建宿主 Activity 让所有页面重新取数。
+            var newProfile: com.material3tim.data.model.UserProfile? = null
+            for (attempt in 0 until 20) {
+                delay(600L)
+                val loaded = withContext(Dispatchers.IO) {
+                    runCatching { accountSource?.loadCurrentProfile() }.getOrNull()
+                }
+                // 必须等到目标账号的资料，不能把旧账号的 profile 当成切换结果。
+                if (loaded != null && loaded.timId == account.uin) {
+                    newProfile = loaded
+                    break
+                }
+            }
+            if (newProfile != null) LiveProfile.update(newProfile)
+            withContext(Dispatchers.IO) { runCatching { LiveChats.refresh() } }
+            runCatching { localView.context.findHostActivity()?.recreate() }
+        }
     }
     val interceptPagerGestures = pagerMode == PagerInterceptionMode.CrossAxis
 
@@ -350,6 +432,7 @@ fun MainScreen(
                                 selectedPage = mainPagerState.selectedPage,
                                 onSelectPage = { mainPagerState.animateToPage(it) },
                                 modifier = Modifier.align(Alignment.BottomCenter),
+                                onProfileLongPress = onProfileLongPress,
                             )
                         }
                     } else {
@@ -361,6 +444,7 @@ fun MainScreen(
                                 backdrop = backdrop,
                                 navigationBadge = navigationBadge,
                                 modifier = Modifier.align(Alignment.BottomCenter),
+                                onProfileLongPress = onProfileLongPress,
                             )
                         }
                     }
@@ -380,7 +464,21 @@ fun MainScreen(
                 }
             }
         }
+
+        AccountSwitchPopup(
+            visible = showAccountSwitcher,
+            accounts = switchAccounts,
+            onDismiss = { showAccountSwitcher = false },
+            onSelect = onSelectAccount,
+        )
     }
+}
+
+/** 从模块 Context 向上找宿主 Activity（账号切换后重建 UI 用）。 */
+private tailrec fun Context.findHostActivity(): Activity? = when (this) {
+    is Activity -> this
+    is ContextWrapper -> baseContext.findHostActivity()
+    else -> null
 }
 
 @Composable

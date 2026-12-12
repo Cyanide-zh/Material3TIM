@@ -5,6 +5,7 @@ import android.content.Context
 import android.content.Intent
 import android.util.Log
 import com.material3tim.AppEnvironment
+import com.material3tim.data.model.AccountEntry
 import com.material3tim.data.model.AddFriendGroup
 import com.material3tim.data.model.AddFriendSearchResult
 import com.material3tim.data.model.AddFriendSettingInfo
@@ -42,6 +43,7 @@ import com.material3tim.data.model.GroupNotice
 import com.material3tim.data.model.UserProfile
 import com.material3tim.data.repository.LiveChats
 import com.material3tim.data.repository.formatChatTimeLabel
+import com.material3tim.data.source.AccountSource
 import com.material3tim.data.source.AddFriendSource
 import com.material3tim.data.source.AppUiState
 import com.material3tim.data.source.AtTarget
@@ -876,6 +878,128 @@ internal object TimBridge {
      * 读取 TIM 内置浏览器（TBS/X5）中某 URL 的 Cookie。
      * 我们的 Compose 页面用的是系统 WebView，与 TBS Cookie 存储隔离；不注入就只是未登录的网页版。
      */
+    /** 当前已登录账号列表（QQAccount 本地缓存，兼容 account.repository.d；旧版 fallback MobileQQ.sortAccountList）。 */
+    fun listAccounts(): List<AccountEntry>? {
+        if (!isHost) return null
+        val cl = hostClassLoader() ?: return null
+        val current = runCatching {
+            val runtime = appRuntime() ?: return@runCatching myUin.orEmpty()
+            (runtime.javaClass.getMethod("getCurrentAccountUin").invoke(runtime) as? String)
+                ?: myUin.orEmpty()
+        }.getOrDefault("")
+        fun readQQAccount(raw: Any): AccountEntry? = runCatching {
+            val uin = (invokeGetter(raw, "getUin") as? String)?.trim().orEmpty()
+            if (uin.isBlank()) return@runCatching null
+            val type = (invokeGetter(raw, "getType") as? Number)?.toInt() ?: 1
+            if (type != 1) return@runCatching null
+            val nickname = (invokeGetter(raw, "getNickname") as? String)
+                ?.takeIf { it.isNotBlank() }
+            AccountEntry(
+                name = nickname ?: uin,
+                uin = uin,
+                isCurrent = uin == current,
+            )
+        }.getOrNull()
+
+        fun readSimpleAccount(raw: Any): AccountEntry? = runCatching {
+            val uin = listOf("getUin", "getUinString", "getAccount")
+                .firstNotNullOfOrNull { name ->
+                    val value = invokeGetter(raw, name)
+                    when (value) {
+                        is String -> value.takeIf { it.isNotBlank() }
+                        is Number -> value.toLong().takeIf { it > 0L }?.toString()
+                        else -> null
+                    }
+                }.orEmpty()
+            if (uin.isBlank()) return@runCatching null
+            val nickname = listOf("getNickname", "getNickName", "getName")
+                .firstNotNullOfOrNull { name ->
+                    (invokeGetter(raw, name) as? String)?.takeIf { it.isNotBlank() }
+                }
+            AccountEntry(name = nickname ?: uin, uin = uin, isCurrent = uin == current)
+        }.getOrNull()
+
+        return try {
+            val accounts = ArrayList<AccountEntry>()
+            runCatching {
+                val repo = Class.forName("com.tencent.mobileqq.account.repository.d", false, cl)
+                val instance = repo.getMethod("d").invoke(null)
+                val list = repo.getMethod("b").invoke(instance) as? List<*>
+                list.orEmpty().forEach { raw -> raw?.let { readQQAccount(it) }?.let(accounts::add) }
+            }
+            if (accounts.isEmpty()) {
+                runCatching {
+                    val mobileQQClass = Class.forName("mqq.app.MobileQQ", false, cl)
+                    val mobileQQ = mobileQQClass.getField("sMobileQQ").get(null)
+                    val field = mobileQQClass.getDeclaredField("sortAccountList").apply { isAccessible = true }
+                    val list = field.get(mobileQQ) as? List<*>
+                    list.orEmpty().forEach { raw -> raw?.let { readSimpleAccount(it) }?.let(accounts::add) }
+                }
+            }
+            val distinct = accounts.distinctBy { it.uin }
+                .sortedWith(compareByDescending<AccountEntry> { it.isCurrent })
+            Log.i(TAG, "accounts: list size=${distinct.size} current=${current.take(4)}")
+            if (distinct.isEmpty()) null else distinct
+        } catch (t: Throwable) {
+            Log.w(TAG, "accounts: list failed ${t.javaClass.simpleName} ${t.message}")
+            null
+        }
+    }
+
+    /** 请求 TIM 的内置多账号切换（QRoute IDirectLoginService.switchAccount）。 */
+    fun switchAccount(uin: String): Boolean {
+        if (!isHost || uin.isBlank()) return false
+        val cl = hostClassLoader() ?: return false
+        val current = runCatching {
+            val runtime = appRuntime() ?: return@runCatching myUin.orEmpty()
+            (runtime.javaClass.getMethod("getCurrentAccountUin").invoke(runtime) as? String)
+                ?: myUin.orEmpty()
+        }.getOrDefault("")
+        if (uin == current) {
+            Log.i(TAG, "accounts: switch skipped (already current uin=${uin.take(4)})")
+            return true
+        }
+        val (service, _) = qrouteApiClass("com.tencent.mobileqq.login.api.IDirectLoginService") ?: run {
+            Log.w(TAG, "accounts: switch unavailable (IDirectLoginService)")
+            return false
+        }
+        val callbackClass = runCatching {
+            Class.forName("com.tencent.mobileqq.login.api.a", false, cl)
+        }.getOrNull() ?: return false
+        val callback = java.lang.reflect.Proxy.newProxyInstance(cl, arrayOf(callbackClass)) { _, method, _ ->
+            Log.i(TAG, "accounts: switch callback ${method.name}")
+            defaultValueFor(method.returnType)
+        }
+        return runCatching {
+            mainHandler.post {
+                runCatching {
+                    service.javaClass
+                        .getMethod("switchAccount", String::class.java, callbackClass)
+                        .invoke(service, uin, callback)
+                        .also { Log.i(TAG, "accounts: switch requested uin=${uin.take(4)}") }
+                }.onFailure {
+                    Log.w(TAG, "accounts: switch invoke failed ${it.javaClass.simpleName} ${it.message}")
+                }
+            }
+            true
+        }.getOrElse { t ->
+            Log.w(TAG, "accounts: switch failed ${t.javaClass.simpleName} ${t.message}")
+            false
+        }
+    }
+
+    /** 切换账号后清掉宿主侧按账号隔离的缓存；UI 侧 LiveChats/LiveProfile 等另行清理。 */
+    fun resetAfterAccountSwitch() {
+        runCatching { resetSessionState() }
+        appRuntime = null
+        recentChatsCache = emptyList()
+        cachedBuddyReqs = emptyList()
+        buddyReqTimeByUid.clear()
+        processedFriendRequests.clear()
+        suspiciousFetchedOnce = false
+        Log.i(TAG, "accounts: session caches reset after switch")
+    }
+
     fun channelWebCookie(url: String): String? {
         if (!isHost) return null
         val cl = hostClassLoader() ?: return null
@@ -24920,6 +25044,14 @@ internal class TimChatSettingSource : ChatSettingSource {
 internal class TimSearchSource : SearchSource {
     override fun searchAll(keyword: String, messageLimit: Int): GlobalSearchResult? =
         TimBridge.searchAll(keyword, messageLimit)
+}
+
+internal class TimAccountSource : AccountSource {
+    override fun listAccounts(): List<AccountEntry>? = TimBridge.listAccounts()
+    override fun switchAccount(uin: String): Boolean = TimBridge.switchAccount(uin)
+    override fun resetAfterAccountSwitch() = TimBridge.resetAfterAccountSwitch()
+    override fun loadCurrentProfile(): com.material3tim.data.model.UserProfile? =
+        TimBridge.loadSelfProfile()
 }
 
 internal class TimFriendManageSource : FriendManageSource {

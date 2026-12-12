@@ -17,6 +17,7 @@ import com.material3tim.data.model.AddFriendSettingInfo
 import com.material3tim.data.model.CustomEmoji
 import com.material3tim.data.model.GroupFileDownload
 import com.material3tim.data.model.GroupFileEntry
+import com.material3tim.data.model.AccountEntry
 import com.material3tim.data.model.FriendRequest
 import com.material3tim.data.model.GlobalSearchResult
 import com.material3tim.data.model.StickerPack
@@ -576,6 +577,21 @@ interface VoicePlaybackSource {
  * 原生 TIM 界面切换（仅宿主模式）。
  * 我们的 Compose 界面是盖在 TIM decorView 上的覆盖层；切到原生时隐藏覆盖层。
  */
+/** 多账号：列出 TIM 已登录账号并切换。宿主未实现时返回 null/false。 */
+interface AccountSource {
+    /** 已登录账号列表；当前账号标记 isCurrent=true。 */
+    fun listAccounts(): List<AccountEntry>? = null
+
+    /** 请求 TIM 切换到指定 QQ 号；返回值表示切换请求是否已发起/成功。 */
+    fun switchAccount(uin: String): Boolean = false
+
+    /** 切换成功后清掉宿主侧按账号隔离的缓存（会话/资料/预览等）。 */
+    fun resetAfterAccountSwitch() {}
+
+    /** 重新读取当前账号资料（切换账号后头像/昵称刷新用）。 */
+    fun loadCurrentProfile(): com.material3tim.data.model.UserProfile? = null
+}
+
 interface NativeUiSource {
     /** 切换到 TIM 原生界面；成功返回 true。 */
     fun switchToNativeUi(): Boolean = false
@@ -632,9 +648,15 @@ object AppDataSources {
     @Volatile
     var nativeUiSource: NativeUiSource? = null
 
+    @Volatile
+    var accountSource: AccountSource? = null
+
     /** 是否运行在宿主（TIM）进程、使用真实数据。 */
     val hasLiveDataSource: Boolean
         get() = chatSource != null
+
+    val hasLiveAccounts: Boolean
+        get() = accountSource != null
 
     val hasLiveMessages: Boolean
         get() = messageSource != null
