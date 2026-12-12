@@ -537,12 +537,12 @@ fun MainScreen(
         }
 
         when (uiMode) {
-            UiMode.Material -> if (showAccountSwitcher) {
-                OffsetAnchoredExpressiveMenu(
-                    expanded = true,
-                    onDismissRequest = { showAccountSwitcher = false },
-                    anchorOffset = IntOffset(menuAnchorX, menuAnchorY),
-                ) {
+            // 必须常驻组合、用 expanded 控制显隐，否则收起时 composable 被直接移除，退出动画会丢失。
+            UiMode.Material -> OffsetAnchoredExpressiveMenu(
+                expanded = showAccountSwitcher,
+                onDismissRequest = { showAccountSwitcher = false },
+                anchorOffset = IntOffset(menuAnchorX, menuAnchorY),
+            ) {
                     if (switchAccounts.isEmpty()) {
                         SelectableDropdownMenuItem(
                             text = { Text("未找到可切换账号") },
@@ -573,7 +573,6 @@ fun MainScreen(
                         }
                     }
                 }
-            }
 
             UiMode.Miuix -> {
                 // 1dp morph 锚点：位置=底栏「我的」上方中心，GlassTransformPopup 从这里展开。
