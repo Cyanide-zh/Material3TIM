@@ -15480,10 +15480,6 @@ internal object TimBridge {
                         if (reqUid.isNotBlank() && reqTime > 0L) buddyReqTimeByUid[reqUid] = reqTime
                     }
                     Log.i(TAG, "manage: newFriends changed count=${list.size}")
-                    // 页面可能正停留在「新的朋友」：通知 UI 立即重拉，而不是等下一次进入页面。
-                    LiveEvents.emitDataUpdate(
-                        DataUpdate(chatId = "new_friends", kind = DataUpdate.Kind.FRIEND_REQUESTS),
-                    )
                     buddyReqLatch?.countDown()
                 }
                 defaultValueFor(method.returnType)
@@ -15732,19 +15728,10 @@ internal object TimBridge {
     }
 
     /** 「新的朋友」好友申请：注册 BuddyListener → getBuddyReq 触发 → 等 onBuddyReqChange。 */
-    private var nativeNewFriendRefreshed = false
-
     fun loadFriendRequests(): List<FriendRequest>? {
         if (!isHost) return null
         if (!ensureServices()) return null
         val started = perfUptime()
-        // 首次进入「新的朋友」时让 TIM 原生 INewFriendService 重载一遍系统消息列表
-        //（initNewFriendList + loadNewFriendMsg(true)），否则 kernel BuddyReq 缓存可能只有旧数据。
-        if (!nativeNewFriendRefreshed) {
-            nativeNewFriendRefreshed = true
-            forceRefreshNewFriendMessages()
-            runCatching { Thread.sleep(280L) }
-        }
         return try {
             val listenerOk = ensureBuddyReqListener()
             val service = waitForService(timeoutMs = 1_200L) {

@@ -61,9 +61,6 @@ data class DataUpdate(
 
         /** 用户资料已刷新（UserProfile）。 */
         USER_PROFILE,
-
-        /** 「新的朋友」好友申请列表已更新（onBuddyReqChange）。 */
-        FRIEND_REQUESTS,
     }
 }
 
