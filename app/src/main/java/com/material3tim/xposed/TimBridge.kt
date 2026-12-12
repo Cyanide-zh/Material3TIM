@@ -887,6 +887,18 @@ internal object TimBridge {
             (runtime.javaClass.getMethod("getCurrentAccountUin").invoke(runtime) as? String)
                 ?: myUin.orEmpty()
         }.getOrDefault("")
+        // 账号缓存里的 nickname 可能为空（只存了 uin）；此时用 TIM 资料服务按 QQ 号补昵称。
+        val resolvedNames = HashMap<String, String>()
+        fun resolveAccountName(uin: String, cachedNick: String?): String {
+            cachedNick?.takeIf { it.isNotBlank() }?.let { return it }
+            resolvedNames[uin]?.let { return it }
+            val fromProfile = runCatching { loadUserProfile(chatId = "", uid = "", uin = uin)?.name }
+                .getOrNull()
+                ?.takeIf { it.isNotBlank() && it != uin }
+            val name = fromProfile ?: uin
+            resolvedNames[uin] = name
+            return name
+        }
         fun readQQAccount(raw: Any): AccountEntry? = runCatching {
             val uin = (invokeGetter(raw, "getUin") as? String)?.trim().orEmpty()
             if (uin.isBlank()) return@runCatching null
@@ -895,7 +907,7 @@ internal object TimBridge {
             val nickname = (invokeGetter(raw, "getNickname") as? String)
                 ?.takeIf { it.isNotBlank() }
             AccountEntry(
-                name = nickname ?: uin,
+                name = resolveAccountName(uin, nickname),
                 uin = uin,
                 isCurrent = uin == current,
             )
@@ -916,7 +928,11 @@ internal object TimBridge {
                 .firstNotNullOfOrNull { name ->
                     (invokeGetter(raw, name) as? String)?.takeIf { it.isNotBlank() }
                 }
-            AccountEntry(name = nickname ?: uin, uin = uin, isCurrent = uin == current)
+            AccountEntry(
+                name = resolveAccountName(uin, nickname),
+                uin = uin,
+                isCurrent = uin == current,
+            )
         }.getOrNull()
 
         return try {
