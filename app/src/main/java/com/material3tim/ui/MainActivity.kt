@@ -334,8 +334,7 @@ fun MainScreen(
                     } else {
                         loaded.map { account ->
                             GlassMenuEntry(
-                                label = account.displayName +
-                                    if (account.isCurrent) " · 当前" else "",
+                                label = account.displayName,
                                 contentColor = if (account.isCurrent) {
                                     accountMiuixHighlightColor
                                 } else {
@@ -563,8 +562,7 @@ fun MainScreen(
                             SelectableDropdownMenuItem(
                                 text = {
                                     Text(
-                                        text = account.displayName +
-                                            if (account.isCurrent) " · 当前" else "",
+                                        text = account.displayName,
                                         color = if (account.isCurrent) {
                                             MaterialTheme.colorScheme.primary
                                         } else {
