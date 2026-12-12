@@ -90,6 +90,15 @@ fun NewFriendsScreen() {
                 }
                 actionInProgress = false
                 if (ok) {
+                    // 先本地立即改成已通过/已拒绝，再重拉服务端列表校正；避免按钮点完没有任何视觉反馈。
+                    val newState = if (accept) {
+                        FriendRequestState.ACCEPTED
+                    } else {
+                        FriendRequestState.REJECTED
+                    }
+                    requests = requests.map { item ->
+                        if (item.id == request.id) item.copy(state = newState) else item
+                    }
                     refreshTick += 1
                 } else {
                     Toast.makeText(context, failedMessage, Toast.LENGTH_SHORT).show()

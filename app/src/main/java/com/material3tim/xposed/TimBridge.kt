@@ -12076,6 +12076,13 @@ internal object TimBridge {
     /** uid -> 好友申请 reqTime（同意/拒绝时需要回传） */
     private val buddyReqTimeByUid = ConcurrentHashMap<String, Long>()
 
+    /**
+     * 刚处理过（同意/拒绝成功）的好友申请：kernel BuddyReq 成功后会被从缓存移除，
+     * 直接重新 loadFriendRequests 会让该行消失而不是显示「已通过/已拒绝」。
+     * 这里保留一份带最终状态的内存记录，loadFriendRequests 时合并回列表。
+     */
+    private val processedFriendRequests = java.util.concurrent.ConcurrentHashMap<String, FriendRequest>()
+
     /** 是否已经触发过一次 TIM 风控/过滤通知列表拉取（OidbSvc.0xd69）。 */
     @Volatile
     private var suspiciousFetchedOnce = false
@@ -15546,6 +15553,42 @@ internal object TimBridge {
         )
     }
 
+    /** 处理成功后保留一条带最终状态的申请记录，供页面刷新后继续显示「已通过/已拒绝」。 */
+    private fun rememberProcessedFriendRequest(
+        friendUid: String,
+        uin: String,
+        accept: Boolean,
+        filteredMatch: FriendRequest?,
+    ) {
+        val fromCache = cachedBuddyReqs.firstOrNull { req ->
+            req != null && (invokeGetter(req, "getFriendUid") as? String) == friendUid
+        }?.let { mapBuddyReq(it) }
+        val base = fromCache ?: filteredMatch
+        val state = if (accept) FriendRequestState.ACCEPTED else FriendRequestState.REJECTED
+        val id = base?.id ?: friendUid.ifBlank { "uin_$uin" }
+        val record = base?.copy(state = state) ?: FriendRequest(
+            id = id,
+            name = friendUid.ifBlank { uin },
+            message = "",
+            timeLabel = friendRequestTimeLabel(System.currentTimeMillis()),
+            avatarSeed = seedFor(uin.toLongOrNull() ?: 0L, id.hashCode() and 0x7fffffff),
+            state = state,
+            uid = friendUid,
+            uin = uin,
+            avatarPath = userAvatarPath(friendUid, uin.toLongOrNull() ?: 0L),
+            timeMillis = System.currentTimeMillis(),
+            isIncoming = true,
+        )
+        processedFriendRequests[id] = record
+        // 只保留最近 200 条，避免长会话常驻内存膨胀。
+        if (processedFriendRequests.size > 200) {
+            processedFriendRequests.entries
+                .minByOrNull { it.value.timeMillis }
+                ?.let { processedFriendRequests.remove(it.key) }
+        }
+        Log.i(TAG, "manage: newFriends remember processed uid=$friendUid state=$state")
+    }
+
     // ---- TIM「过滤通知」（风控好友申请，OidbSvc.0xd69 / SysSuspiciousMsg）并入新的朋友列表 ----
 
     private fun suspiciousField(item: Any, fieldName: String): Any? = runCatching {
@@ -15772,11 +15815,12 @@ internal object TimBridge {
                 )
                 emptyList()
             }
-            val merged = (normalRequests + filteredRequests)
+            val processed = processedFriendRequests.values.toList()
+            val merged = (processed + normalRequests + filteredRequests)
                 // 纯按时间从新到旧排序（不再按「未处理优先」置顶）：
                 // 已处理的较新申请应该出现在未处理的旧申请上方，避免用户误以为只加载了老申请。
                 // 同一用户可能因重复申请留下多条 BuddyReq（reqTime 不同），
-                // 排序后按「方向 + 用户」去重，保留最新的那条。
+                // 排序后按「方向 + 用户」去重，保留最新的那条；等时 processed 在前，优先展示最终状态。
                 .sortedByDescending { it.timeMillis }
                 .distinctBy { req ->
                     val who = req.uid.ifBlank { req.uin.ifBlank { req.id } }.lowercase()
@@ -16311,17 +16355,19 @@ internal object TimBridge {
             val targetUin = uin.trim().toLongOrNull()?.takeIf { it != 0L }
                 ?: buddyReqUinOf(friendUid)
             // 0) TIM「过滤通知」（风控申请）优先：agreeSuspiciousMsg / deleteSuspiciousMsg
-            val isFiltered = runCatching {
-                filteredFriendRequests().any { it.uin.isNotBlank() && it.uin == targetUin.toString() }
-            }.getOrElse { t ->
+            val filteredNow = runCatching { filteredFriendRequests() }.getOrElse { t ->
                 Log.w(
                     TAG,
                     "manage: approveFriendRequest filtered check failed: " +
                         "${t.javaClass.simpleName} ${t.message}",
                 )
-                false
+                emptyList()
             }
-            if (isFiltered && approveSuspiciousFriendRequest(targetUin, accept)) {
+            val filteredMatch = filteredNow.firstOrNull {
+                (it.uin.isNotBlank() && it.uin == targetUin.toString()) || it.uid == friendUid
+            }
+            if (filteredMatch != null && approveSuspiciousFriendRequest(targetUin, accept)) {
+                rememberProcessedFriendRequest(friendUid, targetUin.toString(), accept, filteredMatch)
                 refreshContactsAndChatsSoon()
                 Log.i(
                     TAG,
@@ -16332,6 +16378,7 @@ internal object TimBridge {
             }
             // 1) TIM 旧版 structmsg 通道
             if (approveFriendRequestLegacy(friendUid, targetUin, accept)) {
+                rememberProcessedFriendRequest(friendUid, targetUin.toString(), accept, filteredMatch)
                 cachedBuddyReqs = cachedBuddyReqs.filterNot { req ->
                     req == null || (invokeGetter(req, "getFriendUid") as? String) == friendUid
                 }
@@ -16347,6 +16394,7 @@ internal object TimBridge {
             val code = approveFriendRequestKernel(friendUid, accept)
             val ok = code == 0
             if (ok) {
+                rememberProcessedFriendRequest(friendUid, targetUin.toString(), accept, filteredMatch)
                 cachedBuddyReqs = cachedBuddyReqs.filterNot { req ->
                     req == null || (invokeGetter(req, "getFriendUid") as? String) == friendUid
                 }
