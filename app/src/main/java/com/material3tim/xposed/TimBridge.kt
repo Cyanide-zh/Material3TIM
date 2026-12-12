@@ -892,9 +892,13 @@ internal object TimBridge {
         fun resolveAccountName(uin: String, cachedNick: String?): String {
             cachedNick?.takeIf { it.isNotBlank() }?.let { return it }
             resolvedNames[uin]?.let { return it }
-            val fromProfile = runCatching { loadUserProfile(chatId = "", uid = "", uin = uin)?.name }
-                .getOrNull()
-                ?.takeIf { it.isNotBlank() && it != uin }
+            val fromProfile = runCatching {
+                if (uin == current) {
+                    loadSelfProfile()?.name
+                } else {
+                    loadUserProfile(chatId = "", uid = "", uin = uin)?.name
+                }
+            }.getOrNull()?.takeIf { it.isNotBlank() && it != uin }
             val name = fromProfile ?: uin
             resolvedNames[uin] = name
             return name
@@ -903,7 +907,8 @@ internal object TimBridge {
             val uin = (invokeGetter(raw, "getUin") as? String)?.trim().orEmpty()
             if (uin.isBlank()) return@runCatching null
             val type = (invokeGetter(raw, "getType") as? Number)?.toInt() ?: 1
-            if (type != 1) return@runCatching null
+            // 1=正常登录账号；缓存里 type 缺失/0 也按登录账号处理，只有手机绑定/关联账号才跳过。
+            if (type != 1 && type != 0) return@runCatching null
             val nickname = (invokeGetter(raw, "getNickname") as? String)
                 ?.takeIf { it.isNotBlank() }
             AccountEntry(
@@ -954,7 +959,11 @@ internal object TimBridge {
             }
             val distinct = accounts.distinctBy { it.uin }
                 .sortedWith(compareByDescending<AccountEntry> { it.isCurrent })
-            Log.i(TAG, "accounts: list size=${distinct.size} current=${current.take(4)}")
+            Log.i(
+                TAG,
+                "accounts: list size=${distinct.size} current=${current.take(4)} " +
+                    "names=${distinct.joinToString { "${it.name.take(8)}/${it.uin.take(4)}" }}",
+            )
             if (distinct.isEmpty()) null else distinct
         } catch (t: Throwable) {
             Log.w(TAG, "accounts: list failed ${t.javaClass.simpleName} ${t.message}")
