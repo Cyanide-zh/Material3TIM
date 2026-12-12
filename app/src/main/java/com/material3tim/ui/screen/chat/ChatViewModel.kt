@@ -1,6 +1,7 @@
 package com.material3tim.ui.screen.chat
 
 import android.content.Context
+import android.content.SharedPreferences
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.material3tim.data.model.ChatItem
@@ -16,6 +17,8 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
+import com.material3tim.data.repository.KEY_SHOW_CHANNEL_ON_HOME
+import com.material3tim.data.repository.SettingsRepositoryImpl
 import kotlinx.coroutines.launch
 
 /** 首页消息列表里的「频道」入口伪会话 id（点击进入我们自己的频道页）。 */
@@ -76,10 +79,31 @@ class ChatViewModel : ViewModel() {
         runCatching { channelEntryPrefs.getBoolean("home_channel_entry_pinned", false) }
             .getOrDefault(false)
 
+    // 首页「频道」入口卡片的显示开关（设置页，默认关闭）。设置页与首页 ViewModel 同时存活，
+    // 这里注册 prefs 监听，开关切换后无需重建 Activity/首页即可立即增删入口。
+    private val homeSettingsPrefs by lazy {
+        appContext().getSharedPreferences("settings", Context.MODE_PRIVATE)
+    }
+    private var showChannelOnHome: Boolean =
+        runCatching { SettingsRepositoryImpl().showChannelOnHome }.getOrDefault(false)
+    private val channelVisibilityListener = SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
+        if (key == KEY_SHOW_CHANNEL_ON_HOME) {
+            showChannelOnHome = homeSettingsPrefs.getBoolean(KEY_SHOW_CHANNEL_ON_HOME, false)
+            val base = allChats.filterNot { it.id == ChannelEntryChatId }
+            allChats = composeHomeChats(base)
+            applyChats(allChats)
+        }
+    }
+
+    /** 按设置决定是否插入「频道」伪会话；关闭时同时清掉历史/推送数据里可能残留的入口。 */
+    private fun composeHomeChats(chats: List<ChatItem>): List<ChatItem> {
+        val base = dedupeChatsById(chats).filterNot { it.id == ChannelEntryChatId }
+        return if (showChannelOnHome) withChannelEntry(base, channelPinned) else base
+    }
+
     /** 宿主里先展示空列表并异步拉真实会话；独立 App 直接用示例数据。 */
-    private var allChats: List<ChatItem> = withChannelEntry(
+    private var allChats: List<ChatItem> = composeHomeChats(
         if (AppDataSources.hasLiveDataSource) emptyList() else LiveChats.current,
-        channelPinned,
     )
 
     private val _uiState = MutableStateFlow(
@@ -100,17 +124,18 @@ class ChatViewModel : ViewModel() {
     private var pendingLiveChats: List<ChatItem>? = null
 
     init {
+        homeSettingsPrefs.registerOnSharedPreferenceChangeListener(channelVisibilityListener)
         if (AppDataSources.hasLiveDataSource) {
             viewModelScope.launch {
                 LiveChats.liveFlow.collect { live ->
                     if (live != null) {
-                        allChats = withChannelEntry(live, channelPinned)
+                        allChats = composeHomeChats(live)
                         // 滑动中只暂存（allChats 已更新，搜索等主动操作仍用最新数据）；
                         // 停止滑动后由 setListScrollInProgress(false) 一次性应用，避免掉帧。
                         if (listScrollInProgress) {
-                            pendingLiveChats = withChannelEntry(live, channelPinned)
+                            pendingLiveChats = composeHomeChats(live)
                         } else {
-                            applyChats(withChannelEntry(live, channelPinned))
+                            applyChats(live)
                         }
                     }
                 }
@@ -143,15 +168,15 @@ class ChatViewModel : ViewModel() {
             if (showRefreshing) _uiState.update { it.copy(isRefreshing = true) }
             val loaded = withContext(Dispatchers.IO) { LiveChats.refresh() }
             if (loaded != null) {
-                allChats = withChannelEntry(loaded, channelPinned)
-                applyChats(withChannelEntry(loaded, channelPinned))
+                allChats = composeHomeChats(loaded)
+                applyChats(loaded)
             }
             if (showRefreshing) _uiState.update { it.copy(isRefreshing = false) }
         }
     }
 
     private fun applyChats(chats: List<ChatItem>) {
-        val source = withChannelEntry(chats, channelPinned)
+        val source = composeHomeChats(chats)
         val query = _uiState.value.searchStatus.searchText
         val filtered = if (query.isBlank()) source else source.filter { chat ->
             chat.name.contains(query, ignoreCase = true) ||
@@ -282,8 +307,8 @@ class ChatViewModel : ViewModel() {
     private suspend fun reloadChatsSilently() {
         val refreshed = withContext(Dispatchers.IO) { LiveChats.refresh() }
         if (refreshed != null) {
-            allChats = refreshed
-            applyChats(refreshed)
+            allChats = composeHomeChats(refreshed)
+            applyChats(allChats)
         }
     }
 
@@ -309,12 +334,17 @@ class ChatViewModel : ViewModel() {
     }
 
     private fun filterChats(query: String): List<ChatItem> {
-        val source = withChannelEntry(allChats, channelPinned)
+        val source = composeHomeChats(allChats)
         if (query.isBlank()) return source
         return source.filter { chat ->
             chat.name.contains(query, ignoreCase = true) ||
                 chat.lastMessage.contains(query, ignoreCase = true) ||
                 chat.draft?.contains(query, ignoreCase = true) == true
         }
+    }
+
+    override fun onCleared() {
+        homeSettingsPrefs.unregisterOnSharedPreferenceChangeListener(channelVisibilityListener)
+        super.onCleared()
     }
 }

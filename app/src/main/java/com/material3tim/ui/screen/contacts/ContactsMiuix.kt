@@ -83,6 +83,7 @@ import top.yukonga.miuix.kmp.icon.symbol.Contacts
 import top.yukonga.miuix.kmp.icon.symbol.Pin
 import top.yukonga.miuix.kmp.icon.symbol.Promotions
 import top.yukonga.miuix.kmp.theme.MiuixTheme.colorScheme
+import top.yukonga.miuix.kmp.preference.ArrowPreference
 import top.yukonga.miuix.kmp.utils.overScrollVertical
 import top.yukonga.miuix.kmp.utils.scrollEndHaptic
 
@@ -258,6 +259,50 @@ fun ContactsPagerMiuix(
                     ),
                     overscrollEffect = null,
                 ) {
+                    item(key = "special_header") {
+                        Text(
+                            text = stringResource(R.string.contacts_special),
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.Medium,
+                            color = colorScheme.onSurfaceVariantSummary,
+                            modifier = Modifier.padding(start = 20.dp, top = 10.dp, bottom = 6.dp),
+                        )
+                    }
+                    groupedCardItems(
+                        keyPrefix = "contacts_special",
+                        outerTopPadding = 0.dp,
+                        outerBottomPadding = 6.dp,
+                        items = listOf(
+                            CardItem("channels") {
+                                ArrowPreference(
+                                    title = stringResource(R.string.profile_channels),
+                                    startAction = {
+                                        Icon(
+                                            imageVector = MiuixIcons.Symbol.Promotions.toImageVector(),
+                                            contentDescription = null,
+                                            modifier = Modifier.padding(end = 6.dp),
+                                            tint = colorScheme.primary,
+                                        )
+                                    },
+                                    onClick = { navigator.push(Route.Channels) },
+                                )
+                            },
+                            CardItem("group_assistant") {
+                                ArrowPreference(
+                                    title = stringResource(R.string.group_assistant_title),
+                                    startAction = {
+                                        Icon(
+                                            imageVector = MiuixIcons.Symbol.Community.toImageVector(),
+                                            contentDescription = null,
+                                            modifier = Modifier.padding(end = 6.dp),
+                                            tint = colorScheme.primary,
+                                        )
+                                    },
+                                    onClick = { navigator.push(Route.GroupAssistant) },
+                                )
+                            },
+                        ),
+                    )
                     item(key = "quick_entries") {
                         ContactsQuickEntriesMiuix(onClick = { route -> navigator.push(route) })
                     }

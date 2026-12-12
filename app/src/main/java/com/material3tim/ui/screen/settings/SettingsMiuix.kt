@@ -40,6 +40,7 @@ import androidx.compose.material.icons.filled.DisplaySettings
 import androidx.compose.material.icons.filled.AccountCircle
 import androidx.compose.material.icons.filled.Chat
 import androidx.compose.material.icons.filled.Face
+import androidx.compose.material.icons.filled.Forum
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.TouchApp
@@ -227,6 +228,22 @@ fun SettingPagerMiuix(
                                 },
                                 checked = uiState.showChatTopBarAvatar,
                                 onCheckedChange = actions.onSetShowChatTopBarAvatar,
+                            )
+                        },
+                        CardItem("showChannelOnHome") {
+                            SwitchPreference(
+                                title = stringResource(R.string.settings_show_channel_on_home),
+                                summary = stringResource(R.string.settings_show_channel_on_home_summary),
+                                startAction = {
+                                    Icon(
+                                        imageVector = Icons.Filled.Forum,
+                                        contentDescription = null,
+                                        modifier = Modifier.padding(end = 6.dp),
+                                        tint = colorScheme.onBackground,
+                                    )
+                                },
+                                checked = uiState.showChannelOnHome,
+                                onCheckedChange = actions.onSetShowChannelOnHome,
                             )
                         },
                         CardItem("quickReply") {

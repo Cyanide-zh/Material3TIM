@@ -56,6 +56,7 @@
     <string name="contacts_group_chats">群聊</string>
     <string name="contacts_tags">标签</string>
     <string name="contacts_official">公众号</string>
+    <string name="contacts_special">特殊</string>
 
     <!-- ========== 我的页 ========== -->
     <string name="profile">我的</string>

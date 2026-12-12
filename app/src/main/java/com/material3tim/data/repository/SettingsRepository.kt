@@ -26,6 +26,8 @@ interface SettingsRepository {
     var enableDoubleTapPlusOne: Boolean
     /** 聊天页顶栏在聊天名称左侧显示圆形头像。 */
     var showChatTopBarAvatar: Boolean
+    /** 首页消息列表显示「频道」入口卡片（默认关闭）。 */
+    var showChannelOnHome: Boolean
     /** 通知快捷回复的常用语（换行分隔）。 */
     var quickReplyTexts: String
 

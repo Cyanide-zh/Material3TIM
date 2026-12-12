@@ -21,7 +21,9 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Label
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Campaign
+import androidx.compose.material.icons.filled.Forum
 import androidx.compose.material.icons.filled.Groups
 import androidx.compose.material.icons.filled.PersonAdd
 import androidx.compose.material3.Icon
@@ -48,6 +50,7 @@ import com.material3tim.data.model.ContactItem
 import com.material3tim.ui.component.ChatAvatar
 import com.material3tim.ui.component.material.ExpressiveScaffold
 import com.material3tim.ui.component.material.SearchAppBar
+import com.material3tim.ui.component.material.SegmentedColumn
 import com.material3tim.ui.component.material.SegmentedItem
 import com.material3tim.ui.component.material.SegmentedListItem
 import com.material3tim.ui.component.material.TonalCard
@@ -66,6 +69,12 @@ private val materialQuickEntries = listOf(
     ContactQuickEntry(R.string.contacts_group_chats, Icons.Filled.Groups, Route.GroupChats),
     ContactQuickEntry(R.string.contacts_tags, Icons.AutoMirrored.Filled.Label, Route.Tags),
     ContactQuickEntry(R.string.contacts_official, Icons.Filled.Campaign, Route.OfficialAccounts),
+)
+
+/** 联系人页顶部「特殊」分区：频道 / 群助手。 */
+private val materialSpecialEntries = listOf(
+    ContactQuickEntry(R.string.profile_channels, Icons.Filled.Forum, Route.Channels),
+    ContactQuickEntry(R.string.group_assistant_title, Icons.Filled.Groups, Route.GroupAssistant),
 )
 
 /**
@@ -166,6 +175,9 @@ fun ContactsPagerMaterial(
                 bottom = 16.dp + bottomInnerPadding,
             ),
         ) {
+            item(key = "special_entries") {
+                ContactsSpecialSectionMaterial(onClick = { route -> navigator.push(route) })
+            }
             item(key = "quick_entries") {
                 ContactsQuickEntriesMaterial(onClick = { route -> navigator.push(route) })
             }
@@ -220,6 +232,65 @@ private fun ContactsQuickEntriesMaterial(onClick: (Route) -> Unit) {
                 }
             }
         }
+    }
+}
+
+/** 联系人页「特殊」分区：标题 + 频道 / 群助手 segmented 卡片。 */
+@Composable
+private fun ContactsSpecialSectionMaterial(onClick: (Route) -> Unit) {
+    Column(modifier = Modifier.fillMaxWidth()) {
+        Text(
+            text = stringResource(R.string.contacts_special),
+            style = MaterialTheme.typography.titleSmallEmphasized,
+            color = MaterialTheme.colorScheme.primary,
+            modifier = Modifier.padding(start = 8.dp, top = 12.dp, bottom = 4.dp),
+        )
+        SegmentedColumn(
+            content = listOf(
+                {
+                    materialSpecialEntries[0].let { entry ->
+                        SegmentedListItem(
+                            onClick = { onClick(entry.route) },
+                            leadingContent = {
+                                Icon(
+                                    imageVector = entry.icon,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.primary,
+                                )
+                            },
+                            headlineContent = { Text(stringResource(entry.titleRes)) },
+                            trailingContent = {
+                                Icon(
+                                    imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                                    contentDescription = null,
+                                )
+                            },
+                        )
+                    }
+                },
+                {
+                    materialSpecialEntries[1].let { entry ->
+                        SegmentedListItem(
+                            onClick = { onClick(entry.route) },
+                            leadingContent = {
+                                Icon(
+                                    imageVector = entry.icon,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.primary,
+                                )
+                            },
+                            headlineContent = { Text(stringResource(entry.titleRes)) },
+                            trailingContent = {
+                                Icon(
+                                    imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                                    contentDescription = null,
+                                )
+                            },
+                        )
+                    }
+                },
+            ),
+        )
     }
 }
 

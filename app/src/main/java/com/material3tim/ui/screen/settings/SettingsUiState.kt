@@ -26,6 +26,8 @@ data class SettingsUiState(
     val enableDoubleTapPlusOne: Boolean = false,
     /** 聊天页顶栏名称左侧显示头像。 */
     val showChatTopBarAvatar: Boolean = true,
+    /** 首页消息列表显示「频道」入口卡片。 */
+    val showChannelOnHome: Boolean = false,
 
     /** 通知快捷回复常用语（换行分隔）。 */
     val quickReplyTexts: String = "",
@@ -53,5 +55,6 @@ data class SettingsScreenActions(
     val onOpenAbout: () -> Unit,
     val onSetDoubleTapPlusOne: (Boolean) -> Unit,
     val onSetShowChatTopBarAvatar: (Boolean) -> Unit,
+    val onSetShowChannelOnHome: (Boolean) -> Unit,
     val onSaveQuickReply: (String, Map<String, Int>) -> Unit,
 )
