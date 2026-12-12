@@ -21,7 +21,10 @@ import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.systemBars
 import androidx.compose.foundation.layout.union
@@ -29,7 +32,8 @@ import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.PagerDefaults.flingBehavior
 import androidx.compose.foundation.pager.PagerDefaults.pageNestedScrollConnection
 import androidx.compose.foundation.pager.rememberPagerState
-import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.MenuDefaults
+import androidx.compose.material3.SelectableDropdownMenuItem
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -49,6 +53,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.LocalConfiguration
@@ -58,6 +63,7 @@ import androidx.compose.ui.platform.UriHandler
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
@@ -88,6 +94,8 @@ import com.material3tim.ui.component.material.OffsetAnchoredExpressiveMenu
 import com.material3tim.ui.component.miuix.glass.GlassMenuEntry
 import com.material3tim.ui.component.miuix.glass.GlassMenuHost
 import com.material3tim.ui.component.miuix.glass.GlassMenuState
+import top.yukonga.miuix.kmp.glass.glassPopupAnchor
+import top.yukonga.miuix.kmp.glass.rememberGlassPopupAnchor
 import com.material3tim.ui.component.bottombar.LauncherFloatingBottomBar
 import com.material3tim.ui.component.bottombar.MainPagerState
 import com.material3tim.ui.component.bottombar.NavigationBadgeState
@@ -245,12 +253,18 @@ fun MainScreen(
     val accountGlassMenu = remember { GlassMenuState() }
     val accountMenuOwner = remember { Any() }
     val menuDensity = LocalDensity.current
-    val menuConfiguration = LocalConfiguration.current
-    val menuAnchorX = with(menuDensity) {
-        (menuConfiguration.screenWidthDp * 5 / 6).dp.roundToPx()
+    val accountGlassAnchor = rememberGlassPopupAnchor()
+    var rootSize by remember { mutableStateOf(IntSize.Zero) }
+    val navBottomPx = with(menuDensity) {
+        WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding().roundToPx()
     }
-    val menuAnchorY = with(menuDensity) {
-        (menuConfiguration.screenHeightDp.dp - 96.dp).roundToPx()
+    val bottomBarHeightPx = with(menuDensity) { 80.dp.roundToPx() }
+    // 弹菜单锚点：底栏「我的」标签上方中心。展开后菜单底边贴在底栏顶部，不会飘到半空。
+    val menuAnchorX = if (rootSize.width > 0) rootSize.width * 5 / 6 else 0
+    val menuAnchorY = if (rootSize.height > 0) {
+        (rootSize.height - navBottomPx - bottomBarHeightPx).coerceAtLeast(0)
+    } else {
+        0
     }
     val onSelectAccount: (AccountEntry) -> Unit = select@ { account ->
         showAccountSwitcher = false
@@ -326,12 +340,7 @@ fun MainScreen(
                     }
                     accountGlassMenu.show(
                         owner = accountMenuOwner,
-                        anchorBounds = Rect(
-                            menuAnchorX.toFloat(),
-                            menuAnchorY.toFloat(),
-                            menuAnchorX + 1f,
-                            menuAnchorY + 1f,
-                        ),
+                        anchor = accountGlassAnchor,
                         entries = entries,
                         backdrop = null,
                         onDismiss = { },
@@ -397,7 +406,11 @@ fun MainScreen(
     CompositionLocalProvider(
         LocalMainPagerState provides mainPagerState
     ) {
-        Box(modifier = Modifier.fillMaxSize()) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .onGloballyPositioned { rootSize = it.size },
+        ) {
         val contentReady = rememberContentReady()
         // 新 API：pagerGestureOverride 需要与 HorizontalPager 共用同一个 flingBehavior。
         val pagerFlingBehavior = flingBehavior(
@@ -531,20 +544,27 @@ fun MainScreen(
                     anchorOffset = IntOffset(menuAnchorX, menuAnchorY),
                 ) {
                     if (switchAccounts.isEmpty()) {
-                        DropdownMenuItem(
+                        SelectableDropdownMenuItem(
                             text = { Text("未找到可切换账号") },
+                            selected = false,
                             enabled = false,
+                            shapes = MenuDefaults.itemShape(index = 0, count = 1),
                             onClick = {},
                         )
                     } else {
-                        switchAccounts.forEach { account ->
-                            DropdownMenuItem(
+                        switchAccounts.forEachIndexed { index, account ->
+                            SelectableDropdownMenuItem(
                                 text = {
                                     Text(
                                         account.displayName +
                                             if (account.isCurrent) " · 当前" else "",
                                     )
                                 },
+                                selected = account.isCurrent,
+                                shapes = MenuDefaults.itemShape(
+                                    index = index,
+                                    count = switchAccounts.size,
+                                ),
                                 onClick = {
                                     showAccountSwitcher = false
                                     onSelectAccount(account)
@@ -555,7 +575,20 @@ fun MainScreen(
                 }
             }
 
-            UiMode.Miuix -> GlassMenuHost(accountGlassMenu)
+            UiMode.Miuix -> {
+                // 1dp morph 锚点：位置=底栏「我的」上方中心，GlassTransformPopup 从这里展开。
+                Box(
+                    modifier = Modifier
+                        .offset { IntOffset(menuAnchorX, menuAnchorY) }
+                        .size(1.dp)
+                        .glassPopupAnchor(
+                            anchor = accountGlassAnchor,
+                            cornerRadius = 24.dp,
+                            floating = true,
+                        ),
+                )
+                GlassMenuHost(accountGlassMenu)
+            }
         }
         }
     }
