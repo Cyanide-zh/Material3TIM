@@ -1322,6 +1322,11 @@ private fun MessageRowMaterial(
     val isMe = message.isMe
     val selection = LocalMessageSelection.current
     val selectionActive = selection?.active == true
+    // +1/失败徽标固定占 26dp + 8dp 间距：开启侧边槽位时只缩减气泡最大宽度，
+    // 不再挤压头像或把 +1 圆钮压成竖条。
+    val hasSideSlot = (isMe && (failed || (showPlusOne && !selectionActive))) ||
+        (!isMe && showPlusOne && !selectionActive)
+    val bubbleMaxWidth = if (hasSideSlot) 250.dp else 284.dp
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -1354,7 +1359,7 @@ private fun MessageRowMaterial(
         }
         Column(
             // 284dp 是气泡最大宽度；开启双击加一时右侧/左侧额外放 34dp 的 +1 圆钮。
-            modifier = Modifier.widthIn(max = 284.dp + 34.dp),
+            modifier = Modifier.widthIn(max = 284.dp),
             horizontalAlignment = if (isMe) Alignment.End else Alignment.Start,
         ) {
             // 群聊：别人消息按 showSenderName 显示；自己消息（bridge showSenderName=false）在群聊里同样显示昵称。
@@ -1442,17 +1447,17 @@ private fun MessageRowMaterial(
                         PlusOneCircleMaterial(plusOne = plusOne, onClick = { onPlusOne(message) })
                     }
                     Spacer(Modifier.width(8.dp))
-                    Box(modifier = Modifier.widthIn(max = 284.dp)) { bubbleContent() }
+                    Box(modifier = Modifier.widthIn(max = bubbleMaxWidth)) { bubbleContent() }
                 }
             } else if (!isMe && showPlusOne && !selectionActive) {
                 // 对方气泡 +1 在右。
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Box(modifier = Modifier.widthIn(max = 284.dp)) { bubbleContent() }
+                    Box(modifier = Modifier.widthIn(max = bubbleMaxWidth)) { bubbleContent() }
                     Spacer(Modifier.width(8.dp))
                     PlusOneCircleMaterial(plusOne = plusOne, onClick = { onPlusOne(message) })
                 }
             } else {
-                Box(modifier = Modifier.widthIn(max = 284.dp)) { bubbleContent() }
+                Box(modifier = Modifier.widthIn(max = bubbleMaxWidth)) { bubbleContent() }
             }
             if (group.isGroupEnd) {
                 // 不再显示 +1 成功后的「+1」badge（按需求移除）。
