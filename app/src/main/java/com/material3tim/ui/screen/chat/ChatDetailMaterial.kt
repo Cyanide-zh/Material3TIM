@@ -956,7 +956,7 @@ internal fun ChatDetailMaterial(
                             },
                             pendingImages = {
                                 // 待发送图片预览：放到引用条上方（无引用时也在输入栏上方）。
-                                ChatPendingImageStrip(
+                                AnimatedPendingImageStrip(
                                     images = composer.pendingImages,
                                     onRemove = { composer.removePendingImage(it) },
                                 )

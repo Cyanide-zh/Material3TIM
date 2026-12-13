@@ -19,6 +19,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import com.material3tim.data.model.ChatMessage
+import com.material3tim.data.model.PendingImage
 import com.material3tim.ui.LocalUiMode
 import com.material3tim.ui.UiMode
 import top.yukonga.miuix.kmp.anim.folmeSpring
@@ -58,5 +59,40 @@ internal fun AnimatedReplyBar(
             fadeOut(animationSpec = tween(durationMillis = 100)),
     ) {
         lastTarget?.let { content(it) }
+    }
+}
+
+/**
+ * 待发送图片预览条的进入/退出动画：与引用条同款（向上展开/向下收缩 + 滑动 + 淡入淡出），
+ * 弹性曲线仍按当前 UI 模式分别取 Miuix folmeSpring / M3E motionScheme。
+ */
+@Composable
+internal fun AnimatedPendingImageStrip(
+    images: List<PendingImage>,
+    onRemove: (PendingImage) -> Unit,
+) {
+    var lastImages by remember { mutableStateOf(images) }
+    if (images.isNotEmpty()) lastImages = images
+
+    val motionScheme = MaterialTheme.motionScheme
+    val sizeSpec: FiniteAnimationSpec<IntSize> = when (LocalUiMode.current) {
+        UiMode.Miuix -> folmeSpring<IntSize>(damping = 1f, response = 0.35f)
+        UiMode.Material -> motionScheme.fastSpatialSpec<IntSize>()
+    }
+    val offsetSpec: FiniteAnimationSpec<IntOffset> = when (LocalUiMode.current) {
+        UiMode.Miuix -> folmeSpring<IntOffset>(damping = 1f, response = 0.35f)
+        UiMode.Material -> motionScheme.fastSpatialSpec<IntOffset>()
+    }
+
+    AnimatedVisibility(
+        visible = images.isNotEmpty(),
+        enter = expandVertically(animationSpec = sizeSpec, expandFrom = Alignment.Bottom) +
+            slideInVertically(animationSpec = offsetSpec) { fullHeight -> fullHeight } +
+            fadeIn(animationSpec = tween(durationMillis = 120)),
+        exit = shrinkVertically(animationSpec = sizeSpec, shrinkTowards = Alignment.Bottom) +
+            slideOutVertically(animationSpec = offsetSpec) { fullHeight -> fullHeight } +
+            fadeOut(animationSpec = tween(durationMillis = 100)),
+    ) {
+        ChatPendingImageStrip(images = lastImages, onRemove = onRemove)
     }
 }
