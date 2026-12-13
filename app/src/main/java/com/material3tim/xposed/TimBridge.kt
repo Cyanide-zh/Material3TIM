@@ -136,6 +136,8 @@ internal object TimBridge {
 
     /** uin -> legacy 头像磁盘缓存路径（空串表示已检查过、不存在）。 */
     private val legacyHeadPathCache = ConcurrentHashMap<Long, String>()
+    /** 最近一次确认头像文件不存在的时间：缺失结果只缓存很短时间，文件落地后可重新解析。 */
+    private val legacyHeadMissAt = ConcurrentHashMap<Long, Long>()
 
     /** 已经触发过头像下载的 uid/uin，避免重复请求。 */
     private val avatarDownloadRequested = ConcurrentHashMap.newKeySet<String>()
@@ -1252,6 +1254,9 @@ internal object TimBridge {
         myUid = null
         myUin = null
         selfAvatarPathCache = null
+        legacyHeadPathCache.clear()
+        legacyHeadMissAt.clear()
+        avatarDownloadRequested.clear()
         contacts.clear()
         chatMeta.clear()
         uidToUin.clear()
@@ -2925,9 +2930,12 @@ internal object TimBridge {
     /** TIM legacy 头像磁盘缓存：Tencent/Tim/head/_hd/<md5(md5(md5(uin)+uin)+uin)>.jpg_ */
     private fun legacyHashHeadPath(uin: Long, isGroup: Boolean): String? {
         if (uin == 0L) return null
-        if (legacyHeadPathCache.containsKey(uin)) {
-            return legacyHeadPathCache[uin]?.takeIf { it.isNotEmpty() }
-        }
+        legacyHeadPathCache[uin]?.takeIf { it.isNotEmpty() }?.let { return it }
+        // 缺失结果不能永久缓存：首屏可能早于 TIM 真正写头像文件，永久缓存 "" 会导致
+        // 之后本地明明有缓存也永远解析不到。这里只做 1.5s 的短时防抖。
+        val now = android.os.SystemClock.uptimeMillis()
+        val missAt = legacyHeadMissAt[uin]
+        if (missAt != null && now - missAt < 1_500L) return null
         val name = md5Triple(uin.toString()) + ".jpg_"
         val dirs = buildList {
             val ext = runCatching { android.os.Environment.getExternalStorageDirectory() }.getOrNull()
@@ -2942,7 +2950,12 @@ internal object TimBridge {
             .map { java.io.File(it, prefix + name) }
             .firstOrNull { it.isFile }
             ?.absolutePath
-        legacyHeadPathCache[uin] = path ?: ""
+        if (path != null) {
+            legacyHeadPathCache[uin] = path
+            legacyHeadMissAt.remove(uin)
+        } else {
+            legacyHeadMissAt[uin] = now
+        }
         return path
     }
 
@@ -2964,7 +2977,8 @@ internal object TimBridge {
             ?: legacyAvatarPath(1, uinForUid(uid))
             ?: legacyHashHeadPath(realUin, false)
             ?: legacyHashHeadPath(uinForUid(uid), false)
-        if (path == null) requestAvatarDownload(uid, realUin)
+        // 路径非空但文件还没落盘（TIM 常见的「先返回预期路径」）也要触发下载。
+        if (path == null || !pathUsable(path)) requestAvatarDownload(uid, realUin)
         return path
     }
 
@@ -2989,6 +3003,9 @@ internal object TimBridge {
                     requestAvatarDownload(meta.peerUid, meta.peerUin)
                     null
                 }
+            // 无论最终路径来自哪一级，只要文件尚不可用都补一次下载请求；
+            // 下载完成回调会触发 LiveChats 去抖刷新，配合 ChatAvatar 的有限重试即可显示。
+            .also { if (!pathUsable(it)) requestAvatarDownload(meta.peerUid, meta.peerUin) }
         }
 
     private fun selfAvatarPath(big: Boolean = false): String? =
@@ -3007,7 +3024,7 @@ internal object TimBridge {
             ?: legacyAvatarPath(1, uinForUid(uid.orEmpty()))
             ?: legacyHashHeadPath(realUin, false)
             ?: legacyHashHeadPath(uinForUid(uid.orEmpty()), false)
-        if (path == null) requestAvatarDownload(uid, realUin)
+        if (path == null || !pathUsable(path)) requestAvatarDownload(uid, realUin)
         return path
     }
 
