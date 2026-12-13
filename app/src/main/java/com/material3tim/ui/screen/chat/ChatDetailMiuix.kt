@@ -65,6 +65,7 @@ import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import kotlin.coroutines.cancellation.CancellationException
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.wrapContentSize
@@ -1327,7 +1328,6 @@ private fun MessageRowMiuix(
     // 不再挤压头像或把 +1 圆钮压成竖条。
     val hasSideSlot = (isMe && (failed || (showPlusOne && !selectionActive))) ||
         (!isMe && showPlusOne && !selectionActive)
-    val bubbleMaxWidth = if (hasSideSlot) 250.dp else 284.dp
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -1358,11 +1358,18 @@ private fun MessageRowMiuix(
             )
             Spacer(Modifier.weight(1f))
         }
-        Column(
-            // 284dp 是气泡最大宽度；开启双击加一时额外容纳 34dp 的 +1 圆钮。
-            modifier = Modifier.widthIn(max = 284.dp),
-            horizontalAlignment = if (isMe) Alignment.End else Alignment.Start,
-        ) {
+        // 列占满头像之外的剩余宽度：+1 开启时气泡最大宽度按实际可用宽度动态缩减，
+        // 不再固定 284dp 导致小屏/大字号下把 +1 或头像挤扁。
+        BoxWithConstraints(modifier = Modifier.weight(1f)) {
+            val bubbleMaxWidth = if (hasSideSlot) {
+                (maxWidth - 34.dp).coerceIn(0.dp, 284.dp)
+            } else {
+                284.dp
+            }
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalAlignment = if (isMe) Alignment.End else Alignment.Start,
+            ) {
             // 群聊：别人消息按 showSenderName 显示；自己消息（bridge showSenderName=false）在群聊里同样显示昵称。
             val showSenderLabel = group.isGroupStart && if (isMe) isGroupChat else message.showSenderName
             if (showSenderLabel) {
@@ -1465,6 +1472,7 @@ private fun MessageRowMiuix(
                 // 不再显示 +1 成功后的「+1」badge（按需求移除）。
                 MessageMetaMiuix(message = message)
             }
+        }
         }
         // 多选：对方的消息 checkbox 放整行最右侧，头像+气泡仍贴左。
         if (!isMe && selection?.active == true) {
