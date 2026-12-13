@@ -142,7 +142,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Badge
 import androidx.compose.material3.LocalContentColor
-import androidx.compose.material3.ButtonGroupDefaults
 import androidx.compose.material3.MaterialShapes
 import androidx.compose.material3.toPath
 import androidx.compose.material3.MaterialTheme
@@ -233,9 +232,7 @@ import com.material3tim.data.model.RobotButtonItem
 import com.material3tim.data.model.ChatPartKind
 import com.material3tim.ui.component.ChatAvatar
 import com.material3tim.ui.component.material.trackPressPosition
-import com.material3tim.ui.component.material.ExpressiveToggleButton
 import com.material3tim.ui.component.material.OffsetAnchoredExpressiveMenu
-import com.material3tim.ui.component.material.expressiveToggleButtonColors
 import com.material3tim.ui.component.SuperEmojiAnimation
 import com.material3tim.ui.component.SystemFaceAnimation
 import com.material3tim.ui.component.DataLineAvatar
@@ -1697,17 +1694,16 @@ private fun RobotInlineKeyboardMaterial(
     onClick: (com.material3tim.data.model.RobotButtonItem) -> Unit,
 ) {
     Column(
-        modifier = Modifier.padding(horizontal = 14.dp).padding(bottom = 9.dp),
-        verticalArrangement = Arrangement.spacedBy(6.dp),
+        modifier = Modifier.padding(horizontal = 14.dp).padding(bottom = 7.dp),
+        verticalArrangement = Arrangement.spacedBy(2.dp),
     ) {
         rows.forEach { row ->
             val fullWidthRow = row.size == 1 || row.any { it.anchor != 0 }
             if (fullWidthRow) {
                 row.forEach { button ->
-                    RobotExpressiveButton(
+                    RobotTextButton(
                         button = button,
                         enabled = !busy,
-                        shapes = ButtonGroupDefaults.connectedLeadingButtonShapes(),
                         onClick = { onClick(button) },
                         modifier = Modifier.fillMaxWidth(),
                     )
@@ -1715,19 +1711,12 @@ private fun RobotInlineKeyboardMaterial(
             } else {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(
-                        ButtonGroupDefaults.ConnectedSpaceBetween,
-                    ),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    row.forEachIndexed { index, button ->
-                        RobotExpressiveButton(
+                    row.forEach { button ->
+                        RobotTextButton(
                             button = button,
                             enabled = !busy,
-                            shapes = when (index) {
-                                0 -> ButtonGroupDefaults.connectedLeadingButtonShapes()
-                                row.lastIndex -> ButtonGroupDefaults.connectedTrailingButtonShapes()
-                                else -> ButtonGroupDefaults.connectedMiddleButtonShapes()
-                            },
                             onClick = { onClick(button) },
                             modifier = Modifier.weight(1f),
                         )
@@ -1738,62 +1727,26 @@ private fun RobotInlineKeyboardMaterial(
     }
 }
 
+/** M3E bot 键盘：蓝色可点击文字，不加容器背景。 */
 @Composable
-private fun RobotExpressiveButton(
-    button: com.material3tim.data.model.RobotButtonItem,
-    enabled: Boolean,
-    shapes: androidx.compose.material3.ToggleButtonShapes,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    ExpressiveToggleButton(
-        checked = false,
-        onCheckedChange = { checked -> if (checked) onClick() },
-        shapes = shapes,
-        modifier = modifier,
-        enabled = enabled,
-        colors = expressiveToggleButtonColors(
-            containerColor = MaterialTheme.colorScheme.secondaryContainer,
-            contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
-        ),
-    ) {
-        Text(
-            text = button.label,
-            style = MaterialTheme.typography.labelLarge,
-            fontWeight = FontWeight.Medium,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            textAlign = androidx.compose.ui.text.style.TextAlign.Center,
-        )
-    }
-}
-
-@Composable
-private fun RobotButtonMaterial(
+private fun RobotTextButton(
     button: com.material3tim.data.model.RobotButtonItem,
     enabled: Boolean,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    Surface(
-        onClick = onClick,
-        enabled = enabled,
-        modifier = modifier,
-        shape = RoundedCornerShape(12.dp),
-        color = MaterialTheme.colorScheme.primary.copy(alpha = 0.10f),
-        contentColor = MaterialTheme.colorScheme.primary,
-    ) {
-        Text(
-            text = button.label,
-            style = MaterialTheme.typography.labelLarge,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier
-                .padding(vertical = 7.dp)
-                .fillMaxWidth(),
-            textAlign = androidx.compose.ui.text.style.TextAlign.Center,
-        )
-    }
+    Text(
+        text = button.label,
+        style = MaterialTheme.typography.labelLarge,
+        fontWeight = FontWeight.Medium,
+        color = MaterialTheme.colorScheme.primary,
+        maxLines = 1,
+        overflow = TextOverflow.Ellipsis,
+        textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+        modifier = modifier
+            .clickable(enabled = enabled, onClick = onClick)
+            .padding(horizontal = 4.dp, vertical = 3.dp),
+    )
 }
 
 @Composable
