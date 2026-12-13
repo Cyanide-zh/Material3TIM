@@ -24,6 +24,7 @@ import top.yukonga.miuix.kmp.glass.rememberGlassPopupAnchor
 
 import com.material3tim.data.source.AppDataSources
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.SmartToy
 import androidx.compose.material.icons.filled.Groups
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
@@ -32,6 +33,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.add
@@ -660,15 +662,29 @@ private fun ChatRowContentMiuix(
                 )
             }
             Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = chat.name,
-                    // 滚动中暂停跑马灯，减少滚动期间的持续 layout/动画开销。
-                    modifier = Modifier,
-                    fontWeight = FontWeight(550),
-                    color = titleColor,
-                    maxLines = 1,
-                    softWrap = false,
-                )
+                Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                    Text(
+                        text = chat.name,
+                        // 滚动中暂停跑马灯，减少滚动期间的持续 layout/动画开销。
+                        modifier = Modifier.weight(1f, fill = false),
+                        fontWeight = FontWeight(550),
+                        color = titleColor,
+                        maxLines = 1,
+                        softWrap = false,
+                    )
+                    // 机器人会话：名称后机器头像标
+                    if (chat.isRobot) {
+                        Spacer(Modifier.width(4.dp))
+                        androidx.compose.foundation.Image(
+                            painter = androidx.compose.ui.graphics.vector.rememberVectorPainter(
+                                androidx.compose.material.icons.Icons.Rounded.SmartToy,
+                            ),
+                            contentDescription = "机器人",
+                            modifier = Modifier.size(15.dp),
+                            colorFilter = androidx.compose.ui.graphics.ColorFilter.tint(titleColor),
+                        )
+                    }
+                }
                 Text(
                     text = summary,
                     inlineContent = chatPreviewInlineContent(chat, size = 14.sp),
