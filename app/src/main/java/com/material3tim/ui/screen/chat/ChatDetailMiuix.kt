@@ -1107,26 +1107,26 @@ internal fun ChatDetailMiuix(
                                 ReplyComposerBarMiuix(target = t, onClear = onClearReply)
                             }
                         },
+                        pendingImages = {
+                            // 待发送图片预览：放到引用条上方（无引用时也在输入栏上方）。
+                            ChatPendingImageStrip(
+                                images = composer.pendingImages,
+                                onRemove = { composer.removePendingImage(it) },
+                            )
+                        },
                         inputBar = {
-                            Column(modifier = Modifier.fillMaxWidth()) {
-                                ChatInputBarMiuix(
-                                    imeDrag = imeDragController,
-                                    composer = composer,
-                                    onSend = onSend,
-                                    onEmojiClick = { onTogglePanel(ChatPanel.Emoji) },
-                                    onAttachClick = { onTogglePanel(ChatPanel.Attach) },
-                                    onInputFocused = onInputFocused,
-                                    isGroup = chat.isGroup,
-                                    imeController = imeController,
-                                    inputFocusRequester = chatInputFocusRequester,
-                                    onStartVoiceRecord = onStartVoiceRecord,
-                                )
-                                // 待发送图片预览条：选图后先暂存，发送时与文字合成一条消息。
-                                ChatPendingImageStrip(
-                                    images = composer.pendingImages,
-                                    onRemove = { composer.removePendingImage(it) },
-                                )
-                            }
+                            ChatInputBarMiuix(
+                                imeDrag = imeDragController,
+                                composer = composer,
+                                onSend = onSend,
+                                onEmojiClick = { onTogglePanel(ChatPanel.Emoji) },
+                                onAttachClick = { onTogglePanel(ChatPanel.Attach) },
+                                onInputFocused = onInputFocused,
+                                isGroup = chat.isGroup,
+                                imeController = imeController,
+                                inputFocusRequester = chatInputFocusRequester,
+                                onStartVoiceRecord = onStartVoiceRecord,
+                            )
                         },
                         panel = {
                             // 表情/附件面板：输入栏下方的“键盘位”面板。

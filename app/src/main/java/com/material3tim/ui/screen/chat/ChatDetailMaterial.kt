@@ -953,29 +953,29 @@ internal fun ChatDetailMaterial(
                                     ReplyComposerBarMaterial(target = t, onClear = onClearReply)
                                 }
                             },
+                            pendingImages = {
+                                // 待发送图片预览：放到引用条上方（无引用时也在输入栏上方）。
+                                ChatPendingImageStrip(
+                                    images = composer.pendingImages,
+                                    onRemove = { composer.removePendingImage(it) },
+                                )
+                            },
                             inputBar = {
-                                Column(modifier = Modifier.fillMaxWidth()) {
-                                    ChatInputBarMaterial(
-                                        imeDrag = imeDragController,
-                                        micHideFraction = micHideFraction,
-                                        panelBackProgress = { panelBackProgress.value },
-                                        composer = composer,
-                                        onSend = onSend,
-                                        onEmojiClick = { onTogglePanel(ChatPanel.Emoji) },
-                                        onAttachClick = { onTogglePanel(ChatPanel.Attach) },
-                                        onInputFocused = onInputFocused,
-                                        isGroup = chat.isGroup,
-                                        imeController = imeController,
-                                        keyboardHeight = keyboardHeightState,
-                                        inputFocusRequester = chatInputFocusRequester,
-                                        onStartVoiceRecord = onStartVoiceRecord,
-                                    )
-                                    // 待发送图片预览条：选图后先暂存，发送时与文字合成一条消息。
-                                    ChatPendingImageStrip(
-                                        images = composer.pendingImages,
-                                        onRemove = { composer.removePendingImage(it) },
-                                    )
-                                }
+                                ChatInputBarMaterial(
+                                    imeDrag = imeDragController,
+                                    micHideFraction = micHideFraction,
+                                    panelBackProgress = { panelBackProgress.value },
+                                    composer = composer,
+                                    onSend = onSend,
+                                    onEmojiClick = { onTogglePanel(ChatPanel.Emoji) },
+                                    onAttachClick = { onTogglePanel(ChatPanel.Attach) },
+                                    onInputFocused = onInputFocused,
+                                    isGroup = chat.isGroup,
+                                    imeController = imeController,
+                                    keyboardHeight = keyboardHeightState,
+                                    inputFocusRequester = chatInputFocusRequester,
+                                    onStartVoiceRecord = onStartVoiceRecord,
+                                )
                             },
                             panel = {
                                 Column(modifier = Modifier.fillMaxWidth()) {

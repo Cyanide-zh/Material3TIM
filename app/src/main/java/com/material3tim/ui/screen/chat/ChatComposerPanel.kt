@@ -89,6 +89,8 @@ internal fun ChatComposerPanel(
     replyTarget: ChatMessage?,
     onContentHeightChanged: (Int) -> Unit,
     modifier: Modifier = Modifier,
+    /** 输入框上方的额外内容（待发送图片预览）：位于引用条上方。 */
+    pendingImages: @Composable () -> Unit = {},
     bandColor: Color,
     imeInsetPx: () -> Int,
     reply: @Composable (ChatMessage?) -> Unit,
@@ -190,6 +192,8 @@ internal fun ChatComposerPanel(
                         onContentHeightChanged(it.height)
                     },
             ) {
+                // 待发送图片预览在引用条上方；没有待发送图片时该 slot 不发射内容。
+                pendingImages()
                 // 回复条槽位始终被调用（可空 target）：AnimatedReplyBar 靠收 null 播放退出动画。
                 reply(replyTarget)
                 inputBar()
