@@ -1266,6 +1266,7 @@ internal object TimBridge {
         imageDownloadRequested.clear()
         notifyMuteCache.clear()
         synchronized(chatRecordCache) { chatRecordCache.clear() }
+        robotUinCache.clear()
         Log.i(TAG, "session: reset bridge caches after host runtime change")
     }
 
@@ -4632,7 +4633,7 @@ internal object TimBridge {
             isGroup -> peerName?.takeIf { it.isNotBlank() }
                 ?: memberName?.takeIf { it.isNotBlank() }
                 ?: "群聊($peerUin)"
-            else -> remark?.takeIf { it.isNotBlank() && it != "QQ用户" }
+            else -> remark?.takeIf { it.isNotBlank() && !isDefaultQQUserRemark(it) }
                 ?: peerName?.takeIf { it.isNotBlank() }
                 ?: memberName?.takeIf { it.isNotBlank() }
                 ?: "QQ用户($peerUin)"
@@ -4758,10 +4759,14 @@ internal object TimBridge {
         null
     }
 
+    /** 服务器默认备注（bot/陌生人常见），不是用户真实备注，不能遮住 nick。 */
+    private fun isDefaultQQUserRemark(value: String): Boolean =
+        value == "QQ用户" || value.equals("QQ User", ignoreCase = true)
+
     private fun sendRemarkSafe(info: Any, memberName: String?, nickName: String?): String? {
         val remark = invokeGetter(info, "getSendRemarkName") as? String
         // 「QQ用户」是服务器塞的默认 remark（bot/陌生人），跳过——真名在 nick。
-        return remark?.takeIf { it.isNotBlank() && it != "QQ用户" }
+        return remark?.takeIf { it.isNotBlank() && !isDefaultQQUserRemark(it) }
             ?: memberName?.takeIf { it.isNotBlank() }
             ?: nickName?.takeIf { it.isNotBlank() }
     }
@@ -8756,7 +8761,7 @@ internal object TimBridge {
             // 不能让它遮住真名（bot 的 nick=该隐 被显示成 QQ用户 的根因）。
             listOf(
                 (invokeGetter(record, "getSendRemarkName") as? String)
-                    ?.takeIf { it.isNotBlank() && it != "QQ用户" },
+                    ?.takeIf { it.isNotBlank() && !isDefaultQQUserRemark(it) },
                 invokeGetter(record, "getSendMemberName") as? String,
                 invokeGetter(record, "getSendNickName") as? String,
                 invokeGetter(record, "getPeerName") as? String,
@@ -12265,15 +12270,17 @@ internal object TimBridge {
                 "com.tencent.qqnt.kernel.nativeinterface.InlineKeyboardClickInfo", false, cl,
             )
             val ctor = infoClass.constructors.firstOrNull { it.parameterCount == 8 } ?: return@runCatching false
+            val clickPeerUid = button.peerUid.ifBlank { meta.peerUid }
+            val clickChatType = if (button.chatType != 0) button.chatType else meta.chatType
             val info = ctor.newInstance(
                 "",                    // guildId（普通群/私聊空）
-                meta.peerUid,          // peerUid
-                button.botAppid,      // botAppid
-                button.msgSeq,        // msgSeq
-                button.buttonId,      // buttonId
-                button.callbackData,  // callbackData
+                clickPeerUid,          // peerUid
+                button.botAppid,       // botAppid
+                button.msgSeq,         // msgSeq
+                button.buttonId,       // buttonId
+                button.callbackData,   // callbackData
                 0,                     // dmFlag
-                button.chatType,       // chatType
+                clickChatType,         // chatType
             )
             val cbClass = Class.forName(
                 "com.tencent.qqnt.kernel.nativeinterface.IClickInlineKeyboardButtonCallback", false, cl,
@@ -12281,10 +12288,14 @@ internal object TimBridge {
             val latch = java.util.concurrent.CountDownLatch(1)
             val result = arrayOf(-1)
             val callback = java.lang.reflect.Proxy.newProxyInstance(cl, arrayOf(cbClass)) { _, m, args ->
-                // 回调方法名可能是 onResult/onError——统一记 code 后放行
-                val first = args?.firstOrNull()
-                result[0] = (first as? Number)?.toInt() ?: 0
-                Log.i(TAG, "robotKeyboard: click cb method=${m.name} arg=${first}")
+                // IClickInlineKeyboardButtonCallback.onResult(int, String, int, String, int, int)
+                val code = (args?.getOrNull(0) as? Number)?.toInt() ?: -1
+                result[0] = code
+                Log.i(
+                    TAG,
+                    "robotKeyboard: click cb method=${m.name} code=$code " +
+                        "args=${args?.joinToString { it?.toString()?.take(48).orEmpty() }}",
+                )
                 latch.countDown()
                 null
             }
@@ -12315,19 +12326,21 @@ internal object TimBridge {
 
     fun isRobotUin(uin: Long): Boolean {
         if (uin <= 0L) return false
-        return robotUinCache.getOrPut(uin) {
-            runCatching {
-                val cl = hostClassLoader() ?: return@runCatching false
-                val qroute = Class.forName("com.tencent.mobileqq.qroute.QRoute", false, cl)
-                val apiClass = Class.forName(
-                    "com.tencent.qqnt.robot.api.IRobotServiceApi", false, cl,
-                )
-                val api = qroute.getMethod("api", Class::class.java).invoke(null, apiClass)
-                    ?: return@runCatching false
-                api.javaClass.getMethod("isRobotUin", String::class.java)
-                    .invoke(api, uin.toString()) as? Boolean ?: false
-            }.getOrDefault(false)
-        }
+        robotUinCache[uin]?.let { return it }
+        val resolved = runCatching {
+            val cl = hostClassLoader() ?: return@runCatching null
+            val qroute = Class.forName("com.tencent.mobileqq.qroute.QRoute", false, cl)
+            val apiClass = Class.forName(
+                "com.tencent.qqnt.robot.api.IRobotServiceApi", false, cl,
+            )
+            val api = qroute.getMethod("api", Class::class.java).invoke(null, apiClass)
+                ?: return@runCatching null
+            api.javaClass.getMethod("isRobotUin", String::class.java)
+                .invoke(api, uin.toString()) as? Boolean
+        }.getOrNull()
+        // 反射失败（服务未就绪）不缓存 false，下次重试；只有明确返回结果才缓存。
+        if (resolved != null) robotUinCache[uin] = resolved
+        return resolved == true
     }
 
     // ---------------------------------------------------------------------
