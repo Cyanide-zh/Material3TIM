@@ -9,6 +9,8 @@
     <string name="chat_search_pinned">置顶会话</string>
     <string name="chat_member_count">%d 位成员</string>
     <string name="chat_online">在线</string>
+    <string name="robot_badge">机器人</string>
+    <string name="robot_button_failed">操作失败，请稍后重试</string>
 
     <!-- 下拉刷新文案（Miuix PullToRefresh 需要四条） -->
     <string name="chat_refresh_pulling">下拉刷新</string>

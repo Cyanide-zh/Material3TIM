@@ -550,7 +550,7 @@ internal fun ChatListRowMaterial(
                         Spacer(Modifier.width(4.dp))
                         androidx.compose.material3.Icon(
                             imageVector = androidx.compose.material.icons.Icons.Rounded.SmartToy,
-                            contentDescription = "机器人",
+                            contentDescription = stringResource(R.string.robot_badge),
                             modifier = Modifier.size(15.dp),
                         )
                     }

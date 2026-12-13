@@ -679,7 +679,7 @@ private fun ChatRowContentMiuix(
                             painter = androidx.compose.ui.graphics.vector.rememberVectorPainter(
                                 androidx.compose.material.icons.Icons.Rounded.SmartToy,
                             ),
-                            contentDescription = "机器人",
+                            contentDescription = stringResource(R.string.robot_badge),
                             modifier = Modifier.size(15.dp),
                             colorFilter = androidx.compose.ui.graphics.ColorFilter.tint(titleColor),
                         )

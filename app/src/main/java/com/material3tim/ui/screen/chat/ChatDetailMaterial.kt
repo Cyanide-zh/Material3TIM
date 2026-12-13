@@ -228,6 +228,7 @@ import com.material3tim.data.model.SuperEmojiItem
 import com.material3tim.data.model.SystemFaceItem
 import com.material3tim.data.source.AtTarget
 import com.material3tim.data.model.ChatMessageType
+import com.material3tim.data.model.RobotButtonItem
 import com.material3tim.data.model.ChatPartKind
 import com.material3tim.ui.component.ChatAvatar
 import com.material3tim.ui.component.material.trackPressPosition
@@ -1208,7 +1209,7 @@ private fun ChatTopBarTitleMaterial(chat: ChatItem) {
                 Spacer(Modifier.width(5.dp))
                 Icon(
                     imageVector = androidx.compose.material.icons.Icons.Rounded.SmartToy,
-                    contentDescription = "机器人",
+                    contentDescription = stringResource(R.string.robot_badge),
                     modifier = Modifier.size(19.dp),
                     tint = MaterialTheme.colorScheme.primary,
                 )
@@ -1390,7 +1391,7 @@ private fun MessageRowMaterial(
                     if (message.isRobot) {
                         Icon(
                             imageVector = androidx.compose.material.icons.Icons.Rounded.SmartToy,
-                            contentDescription = "机器人",
+                            contentDescription = stringResource(R.string.robot_badge),
                             modifier = Modifier.size(14.dp),
                             tint = colorScheme.primary,
                         )
@@ -1687,6 +1688,74 @@ private fun ChatBubbleMaterial(
 }
 
 @Composable
+private fun RobotInlineKeyboardMaterial(
+    rows: List<List<com.material3tim.data.model.RobotButtonItem>>,
+    busy: Boolean,
+    onClick: (com.material3tim.data.model.RobotButtonItem) -> Unit,
+) {
+    Column(
+        modifier = Modifier.padding(horizontal = 14.dp).padding(bottom = 9.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        rows.forEach { row ->
+            // anchor 非 0 或单按钮行：按钮独占整行；普通行内按数量均分。
+            if (row.size == 1 || row.any { it.anchor != 0 }) {
+                row.forEach { button ->
+                    RobotButtonMaterial(
+                        button = button,
+                        enabled = !busy,
+                        onClick = { onClick(button) },
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
+            } else {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    row.forEach { button ->
+                        RobotButtonMaterial(
+                            button = button,
+                            enabled = !busy,
+                            onClick = { onClick(button) },
+                            modifier = Modifier.weight(1f),
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun RobotButtonMaterial(
+    button: com.material3tim.data.model.RobotButtonItem,
+    enabled: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Surface(
+        onClick = onClick,
+        enabled = enabled,
+        modifier = modifier,
+        shape = RoundedCornerShape(12.dp),
+        color = MaterialTheme.colorScheme.primary.copy(alpha = 0.10f),
+        contentColor = MaterialTheme.colorScheme.primary,
+    ) {
+        Text(
+            text = button.label,
+            style = MaterialTheme.typography.labelLarge,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier
+                .padding(vertical = 7.dp)
+                .fillMaxWidth(),
+            textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+        )
+    }
+}
+
+@Composable
 private fun TextBubbleMaterial(
     message: ChatMessage,
     container: Color,
@@ -1702,6 +1771,27 @@ private fun TextBubbleMaterial(
         val uriHandler = remember(context) { openLinkHandler(context) }
         val navigator = LocalNavigator.current
         val scope = androidx.compose.runtime.rememberCoroutineScope()
+        var robotButtonBusy by remember(message.id) { mutableStateOf(false) }
+        fun runRobotButton(button: com.material3tim.data.model.RobotButtonItem) {
+            if (robotButtonBusy) return
+            robotButtonBusy = true
+            scope.launch {
+                val ok = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                    runCatching {
+                        com.material3tim.data.source.AppDataSources.messageSource
+                            ?.clickRobotButton(message.chatId, button) == true
+                    }.getOrDefault(false)
+                }
+                robotButtonBusy = false
+                if (!ok) {
+                    android.widget.Toast.makeText(
+                        context,
+                        context.getString(com.material3tim.R.string.robot_button_failed),
+                        android.widget.Toast.LENGTH_SHORT,
+                    ).show()
+                }
+            }
+        }
         androidx.compose.runtime.CompositionLocalProvider(
             androidx.compose.ui.platform.LocalUriHandler provides uriHandler,
         ) {
@@ -1745,6 +1835,7 @@ private fun TextBubbleMaterial(
                     onInlineCommand = inlineCmdSender(message),
                     onImage = { bitmap, widthDp, heightDp, _, localPathNow ->
                         if (bitmap != null) {
+                            val localPath = localPathNow?.invoke()
                             androidx.compose.foundation.Image(
                                 bitmap = bitmap.asImageBitmap(),
                                 contentDescription = null,
@@ -1756,8 +1847,8 @@ private fun TextBubbleMaterial(
                                     .clip(RoundedCornerShape(8.dp))
                                     // 点击进图片预览（localPath 点击时现算：下载完成的时机
                                     // 不定，remember(url) 会在下载前固化 null 导致点击无响应）。
-                                    .clickable {
-                                        localPathNow?.invoke()?.let {
+                                    .clickable(enabled = localPath != null) {
+                                        localPath?.let {
                                             navigator.push(
                                                 Route.ChatImage(
                                                     imagePath = it,
@@ -1785,60 +1876,8 @@ private fun TextBubbleMaterial(
                 // 内联键盘（type 17）：按服务端 rows 分行、行内均分撑满（官方键盘是
                 // grid 等宽布局；服务端已按行分组，单按钮行天然独占整行），点击经内核
                 // clickInlineKeyboardButton 执行 bot 命令。
-                if (message.robotButtons.isNotEmpty()) {
-                    Column(
-                        modifier = Modifier.padding(horizontal = 14.dp).padding(bottom = 9.dp),
-                        verticalArrangement = Arrangement.spacedBy(6.dp),
-                    ) {
-                        message.robotButtons.forEach { row ->
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                            ) {
-                                row.forEach { button ->
-                                    Surface(
-                                        onClick = {
-                                            scope.launch(kotlinx.coroutines.Dispatchers.IO) {
-                                                val ok =
-                                                    com.material3tim.data.source.AppDataSources.messageSource
-                                                        ?.clickRobotButton(message.chatId, button) ?: false
-                                                if (!ok) {
-                                                    kotlinx.coroutines.withContext(
-                                                        kotlinx.coroutines.Dispatchers.Main,
-                                                    ) {
-                                                        android.widget.Toast.makeText(
-                                            context,
-                                            context.getString(
-                                                com.material3tim.R.string.chat_attach_send_failed,
-                                            ),
-                                            android.widget.Toast.LENGTH_SHORT,
-                                        ).show()
-                                                    }
-                                                }
-                                            }
-                                        },
-                                        // 行内均分：N 个按钮各占 1/N 宽度，整行撑满。
-                                        modifier = Modifier.weight(1f),
-                                        shape = RoundedCornerShape(12.dp),
-                                        color = MaterialTheme.colorScheme.primary.copy(alpha = 0.10f),
-                                        contentColor = MaterialTheme.colorScheme.primary,
-                                    ) {
-                                        Text(
-                                            text = button.label,
-                                            style = MaterialTheme.typography.labelLarge,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis,
-                                            modifier = Modifier
-                                                .padding(vertical = 7.dp)
-                                                .fillMaxWidth(),
-                                            textAlign = androidx.compose.ui.text.style.TextAlign.Center,
-                                        )
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
+                RobotInlineKeyboardMaterial(rows = message.robotButtons, busy = robotButtonBusy, onClick = ::runRobotButton)
+
                 }
             } else {
                 Text(

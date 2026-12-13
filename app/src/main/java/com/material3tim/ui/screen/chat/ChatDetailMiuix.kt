@@ -187,6 +187,7 @@ import com.material3tim.data.model.SuperEmojiItem
 import com.material3tim.data.model.SystemFaceItem
 import com.material3tim.data.source.AtTarget
 import com.material3tim.data.model.ChatMessageType
+import com.material3tim.data.model.RobotButtonItem
 import com.material3tim.data.model.ChatPartKind
 import com.material3tim.ui.component.ChatAvatar
 import com.material3tim.ui.component.SuperEmojiAnimation
@@ -1396,7 +1397,7 @@ private fun MessageRowMiuix(
                             painter = androidx.compose.ui.graphics.vector.rememberVectorPainter(
                                 androidx.compose.material.icons.Icons.Rounded.SmartToy,
                             ),
-                            contentDescription = "机器人",
+                            contentDescription = stringResource(R.string.robot_badge),
                             modifier = Modifier.size(14.dp),
                             colorFilter = androidx.compose.ui.graphics.ColorFilter.tint(colorScheme.primary),
                         )
@@ -1692,6 +1693,71 @@ private fun ChatBubbleMiuix(
 }
 
 @Composable
+private fun RobotInlineKeyboardMiuix(
+    rows: List<List<com.material3tim.data.model.RobotButtonItem>>,
+    busy: Boolean,
+    onClick: (com.material3tim.data.model.RobotButtonItem) -> Unit,
+) {
+    Column(
+        modifier = Modifier.padding(top = 6.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        rows.forEach { row ->
+            if (row.size == 1 || row.any { it.anchor != 0 }) {
+                row.forEach { button ->
+                    RobotButtonMiuix(
+                        button = button,
+                        enabled = !busy,
+                        onClick = { onClick(button) },
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
+            } else {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    row.forEach { button ->
+                        RobotButtonMiuix(
+                            button = button,
+                            enabled = !busy,
+                            onClick = { onClick(button) },
+                            modifier = Modifier.weight(1f),
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun RobotButtonMiuix(
+    button: com.material3tim.data.model.RobotButtonItem,
+    enabled: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Box(
+        modifier = modifier
+            .clip(RoundedCornerShape(12.dp))
+            .background(colorScheme.primary.copy(alpha = 0.10f))
+            .clickable(enabled = enabled, onClick = onClick)
+            .padding(vertical = 7.dp),
+    ) {
+        Text(
+            text = button.label,
+            fontSize = 13.sp,
+            color = colorScheme.primary,
+            maxLines = 1,
+            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+            textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+            modifier = Modifier.fillMaxWidth(),
+        )
+    }
+}
+
+@Composable
 private fun TextBubbleMiuix(
     message: ChatMessage,
     container: Color,
@@ -1708,6 +1774,27 @@ private fun TextBubbleMiuix(
         val uriHandler = remember(context) { openLinkHandler(context) }
         val navigator = LocalNavigator.current
         val scope = androidx.compose.runtime.rememberCoroutineScope()
+        var robotButtonBusy by remember(message.id) { mutableStateOf(false) }
+        fun runRobotButton(button: com.material3tim.data.model.RobotButtonItem) {
+            if (robotButtonBusy) return
+            robotButtonBusy = true
+            scope.launch {
+                val ok = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                    runCatching {
+                        com.material3tim.data.source.AppDataSources.messageSource
+                            ?.clickRobotButton(message.chatId, button) == true
+                    }.getOrDefault(false)
+                }
+                robotButtonBusy = false
+                if (!ok) {
+                    android.widget.Toast.makeText(
+                        context,
+                        context.getString(com.material3tim.R.string.robot_button_failed),
+                        android.widget.Toast.LENGTH_SHORT,
+                    ).show()
+                }
+            }
+        }
         androidx.compose.runtime.CompositionLocalProvider(
             androidx.compose.ui.platform.LocalUriHandler provides uriHandler,
         ) {
@@ -1755,6 +1842,7 @@ private fun TextBubbleMiuix(
                         onInlineCommand = inlineCmdSender(message),
                         onImage = { bitmap, widthDp, heightDp, _, localPathNow ->
                             if (bitmap != null) {
+                                val localPath = localPathNow?.invoke()
                                 androidx.compose.foundation.Image(
                                     bitmap = bitmap.asImageBitmap(),
                                     contentDescription = null,
@@ -1765,8 +1853,8 @@ private fun TextBubbleMiuix(
                                         .aspectRatio(bitmap.width.toFloat() / bitmap.height)
                                         .clip(RoundedCornerShape(8.dp))
                                         // 点击进图片预览（localPath 点击时现算）。
-                                        .clickable {
-                                            localPathNow?.invoke()?.let {
+                                        .clickable(enabled = localPath != null) {
+                                            localPath?.let {
                                                 navigator.push(
                                                     Route.ChatImage(
                                                         imagePath = it,
@@ -1791,59 +1879,8 @@ private fun TextBubbleMiuix(
                     )
                     // 内联键盘（type 17）：按服务端 rows 分行、行内均分撑满（官方键盘
                     // grid 等宽；单按钮行天然独占整行），点击经内核回传执行 bot 命令。
-                    if (message.robotButtons.isNotEmpty()) {
-                        Column(
-                            modifier = Modifier.padding(top = 6.dp),
-                            verticalArrangement = Arrangement.spacedBy(6.dp),
-                        ) {
-                            message.robotButtons.forEach { row ->
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                ) {
-                                    row.forEach { button ->
-                                        Box(
-                                            modifier = Modifier
-                                                .weight(1f)
-                                                .clip(RoundedCornerShape(12.dp))
-                                                .background(colorScheme.primary.copy(alpha = 0.10f))
-                                                .clickable {
-                                                    scope.launch(kotlinx.coroutines.Dispatchers.IO) {
-                                                        val ok =
-                                                            com.material3tim.data.source.AppDataSources.messageSource
-                                                                ?.clickRobotButton(message.chatId, button) ?: false
-                                                        if (!ok) {
-                                                            kotlinx.coroutines.withContext(
-                                                                kotlinx.coroutines.Dispatchers.Main,
-                                                            ) {
-                                                                android.widget.Toast.makeText(
-                                                                    context,
-                                                                    context.getString(
-                                                                        com.material3tim.R.string.chat_attach_send_failed,
-                                                                    ),
-                                                                    android.widget.Toast.LENGTH_SHORT,
-                                                                ).show()
-                                                            }
-                                                        }
-                                                    }
-                                                }
-                                                .padding(vertical = 7.dp),
-                                        ) {
-                                            Text(
-                                                text = button.label,
-                                                fontSize = 13.sp,
-                                                color = colorScheme.primary,
-                                                maxLines = 1,
-                                                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
-                                                textAlign = androidx.compose.ui.text.style.TextAlign.Center,
-                                                modifier = Modifier.fillMaxWidth(),
-                                            )
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    }
+                RobotInlineKeyboardMiuix(rows = message.robotButtons, busy = robotButtonBusy, onClick = ::runRobotButton)
+
                 }
             } else {
                 Text(
@@ -3543,7 +3580,7 @@ private fun ChatTopBarTitleWithAvatarMiuix(
                                 painter = androidx.compose.ui.graphics.vector.rememberVectorPainter(
                                     androidx.compose.material.icons.Icons.Rounded.SmartToy,
                                 ),
-                                contentDescription = "机器人",
+                                contentDescription = stringResource(R.string.robot_badge),
                                 modifier = Modifier.size(19.dp),
                                 colorFilter = androidx.compose.ui.graphics.ColorFilter.tint(
                                     MiuixTheme.colorScheme.onSurface,
