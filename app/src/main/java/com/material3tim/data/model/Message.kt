@@ -63,6 +63,27 @@ enum class ChatMessageType {
 }
 
 /**
+ * 机器人消息的内联键盘按钮（MsgElement type 17 InlineKeyboardElement 的一个按钮）。
+ * 携带点击回传服务端所需全部字段（InlineKeyboardClickInfo 同构）。
+ */
+@Immutable
+data class RobotButtonItem(
+    val label: String,
+    val buttonId: String,
+    val callbackData: String = "",
+    /** 按钮点击后是否自动发送（InlineKeyboardButton.enter）。 */
+    val enter: Boolean = false,
+    /** 是否以引用方式执行（InlineKeyboardButton.isReply）。 */
+    val isReply: Boolean = false,
+    val botAppid: Long = 0L,
+    val msgSeq: Long = 0L,
+    val chatType: Int = 0,
+    val peerUid: String = "",
+    /** InlineKeyboardButton.anchor：非 0 = 大按钮（独占一行）。 */
+    val anchor: Int = 0,
+)
+
+/**
  * 一条聊天消息（示例数据）。
  * 第 1 步只做 UI，消息不落库、不发送。
  */
@@ -159,6 +180,10 @@ data class ChatMessage(
     val parts: List<ChatPart> = emptyList(),
     /** 机器人 Markdown 消息原文（MarkdownElement.content）：非空时气泡按 Markdown 渲染。 */
     val markdown: String = "",
+    /** 发送者是机器人（IRobotServiceApi.isRobotUin）：昵称旁显示机器人图标。 */
+    val isRobot: Boolean = false,
+    /** 机器人消息的内联键盘（type 17）：按服务端 rows 分组的按钮，每行一个 List。 */
+    val robotButtons: List<List<RobotButtonItem>> = emptyList(),
     /** ARK 卡片：来源应用 id（如 com.tencent.miniapp_01 / com.tencent.structmsg） */
     val arkApp: String = "",
     /** ARK 卡片：显示来源名（如「哔哩哔哩」「QQ小程序」），来自 JSON prompt/desc 推断 */

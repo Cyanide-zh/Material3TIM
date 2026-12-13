@@ -115,6 +115,8 @@ import androidx.compose.foundation.text.appendInlineContent
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.SmartToy
+import androidx.compose.material3.Icon
 import androidx.compose.material.icons.automirrored.filled.OpenInNew
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
@@ -1193,12 +1195,25 @@ private fun ChatTopBarMaterial(
 private fun ChatTopBarTitleMaterial(chat: ChatItem) {
     val subtitle = chatSubtitle(chat)
     Column {
-        Text(
-            text = chat.name,
-            style = MaterialTheme.typography.titleLarge,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-        )
+        Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+            Text(
+                text = chat.name,
+                style = MaterialTheme.typography.titleLarge,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f, fill = false),
+            )
+            // 机器人会话：顶栏名称后机器头像标
+            if (chat.isRobot) {
+                Spacer(Modifier.width(5.dp))
+                Icon(
+                    imageVector = androidx.compose.material.icons.Icons.Rounded.SmartToy,
+                    contentDescription = "机器人",
+                    modifier = Modifier.size(19.dp),
+                    tint = MaterialTheme.colorScheme.primary,
+                )
+            }
+        }
         if (subtitle != null) {
             Text(
                 text = subtitle,
@@ -1371,6 +1386,15 @@ private fun MessageRowMaterial(
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.weight(1f, fill = false),
                     )
+                    // 机器人：昵称后机器头像标（官方同款位置）
+                    if (message.isRobot) {
+                        Icon(
+                            imageVector = androidx.compose.material.icons.Icons.Rounded.SmartToy,
+                            contentDescription = "机器人",
+                            modifier = Modifier.size(14.dp),
+                            tint = colorScheme.primary,
+                        )
+                    }
                 }
             }
             if (message.hasReply || message.replyToContent.isNotBlank() || message.replyToName.isNotBlank()) {
@@ -1676,15 +1700,19 @@ private fun TextBubbleMaterial(
     ) {
         val context = androidx.compose.ui.platform.LocalContext.current
         val uriHandler = remember(context) { openLinkHandler(context) }
+        val navigator = LocalNavigator.current
+        val scope = androidx.compose.runtime.rememberCoroutineScope()
         androidx.compose.runtime.CompositionLocalProvider(
             androidx.compose.ui.platform.LocalUriHandler provides uriHandler,
         ) {
             if (message.markdown.isNotBlank()) {
-                // 机器人 Markdown：块级排版（标题/列表/代码块/引用）+ 内联命令按钮。
-                MarkdownText(
-                    markdown = message.markdown,
-                    colors = MarkdownColors(
-                        link = if (message.isMe) content else MaterialTheme.colorScheme.primary,
+                // 机器人 Markdown：块级排版 + 内联命令按钮 + type 17 按钮排（显式 Column
+                // 垂直排——Surface content 在部分版本是 Box 语义，直接平铺会重叠且不占高）。
+                Column {
+                    MarkdownText(
+                        markdown = message.markdown,
+                        colors = MarkdownColors(
+                            link = if (message.isMe) content else MaterialTheme.colorScheme.primary,
                         buttonBackground = MaterialTheme.colorScheme.primary.copy(alpha = 0.10f),
                         codeText = content,
                         codeBackground = MaterialTheme.colorScheme.surfaceContainerHighest,
@@ -1715,18 +1743,31 @@ private fun TextBubbleMaterial(
                         }
                     },
                     onInlineCommand = inlineCmdSender(message),
-                    onImage = { bitmap, widthDp, heightDp, _, _ ->
+                    onImage = { bitmap, widthDp, heightDp, _, localPathNow ->
                         if (bitmap != null) {
                             androidx.compose.foundation.Image(
                                 bitmap = bitmap.asImageBitmap(),
                                 contentDescription = null,
+                                // 宽度按尺寸标记、高度按图片实际比例自适应——尺寸标记的高
+                                // 常与真实图片不符，定死高度 + Fit 会上下留大量空白。
                                 modifier = Modifier
                                     .width(if (widthDp > 0) widthDp.dp else 200.dp)
-                                    .then(
-                                        if (heightDp > 0) Modifier.height(heightDp.dp)
-                                        else Modifier.aspectRatio(bitmap.width.toFloat() / bitmap.height),
-                                    )
-                                    .clip(RoundedCornerShape(8.dp)),
+                                    .aspectRatio(bitmap.width.toFloat() / bitmap.height)
+                                    .clip(RoundedCornerShape(8.dp))
+                                    // 点击进图片预览（localPath 点击时现算：下载完成的时机
+                                    // 不定，remember(url) 会在下载前固化 null 导致点击无响应）。
+                                    .clickable {
+                                        localPathNow?.invoke()?.let {
+                                            navigator.push(
+                                                Route.ChatImage(
+                                                    imagePath = it,
+                                                    chatId = message.chatId,
+                                                    msgId = message.msgId,
+                                                    elementId = 0L,
+                                                ),
+                                            )
+                                        }
+                                    },
                             )
                         } else {
                             Box(
@@ -1741,6 +1782,64 @@ private fun TextBubbleMaterial(
                         }
                     },
                 )
+                // 内联键盘（type 17）：按服务端 rows 分行、行内均分撑满（官方键盘是
+                // grid 等宽布局；服务端已按行分组，单按钮行天然独占整行），点击经内核
+                // clickInlineKeyboardButton 执行 bot 命令。
+                if (message.robotButtons.isNotEmpty()) {
+                    Column(
+                        modifier = Modifier.padding(horizontal = 14.dp).padding(bottom = 9.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        message.robotButtons.forEach { row ->
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            ) {
+                                row.forEach { button ->
+                                    Surface(
+                                        onClick = {
+                                            scope.launch(kotlinx.coroutines.Dispatchers.IO) {
+                                                val ok =
+                                                    com.material3tim.data.source.AppDataSources.messageSource
+                                                        ?.clickRobotButton(message.chatId, button) ?: false
+                                                if (!ok) {
+                                                    kotlinx.coroutines.withContext(
+                                                        kotlinx.coroutines.Dispatchers.Main,
+                                                    ) {
+                                                        android.widget.Toast.makeText(
+                                            context,
+                                            context.getString(
+                                                com.material3tim.R.string.chat_attach_send_failed,
+                                            ),
+                                            android.widget.Toast.LENGTH_SHORT,
+                                        ).show()
+                                                    }
+                                                }
+                                            }
+                                        },
+                                        // 行内均分：N 个按钮各占 1/N 宽度，整行撑满。
+                                        modifier = Modifier.weight(1f),
+                                        shape = RoundedCornerShape(12.dp),
+                                        color = MaterialTheme.colorScheme.primary.copy(alpha = 0.10f),
+                                        contentColor = MaterialTheme.colorScheme.primary,
+                                    ) {
+                                        Text(
+                                            text = button.label,
+                                            style = MaterialTheme.typography.labelLarge,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                            modifier = Modifier
+                                                .padding(vertical = 7.dp)
+                                                .fillMaxWidth(),
+                                            textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+                }
             } else {
                 Text(
                     text = linkifyContent(

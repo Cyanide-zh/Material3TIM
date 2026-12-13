@@ -27,6 +27,7 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.SmartToy
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.GroupAdd
@@ -534,15 +535,26 @@ internal fun ChatListRowMaterial(
                 }
             },
             headlineContent = {
-                Text(
-                    text = chat.name,
-                    // 长标题用省略号截断（跑马灯已移除，避免持续 layout/动画开销）。
-                    modifier = Modifier,
-                    fontWeight = if (chat.unreadCount > 0) FontWeight.SemiBold else FontWeight.Medium,
-                    maxLines = 1,
-                    softWrap = false,
-                    overflow = TextOverflow.Ellipsis,
-                )
+                Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                    Text(
+                        text = chat.name,
+                        // 长标题用省略号截断（跑马灯已移除，避免持续 layout/动画开销）。
+                        modifier = Modifier.weight(1f, fill = false),
+                        fontWeight = if (chat.unreadCount > 0) FontWeight.SemiBold else FontWeight.Medium,
+                        maxLines = 1,
+                        softWrap = false,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    // 机器人会话：名称后机器头像标
+                    if (chat.isRobot) {
+                        Spacer(Modifier.width(4.dp))
+                        androidx.compose.material3.Icon(
+                            imageVector = androidx.compose.material.icons.Icons.Rounded.SmartToy,
+                            contentDescription = "机器人",
+                            modifier = Modifier.size(15.dp),
+                        )
+                    }
+                }
             },
             supportingContent = {
                 Text(

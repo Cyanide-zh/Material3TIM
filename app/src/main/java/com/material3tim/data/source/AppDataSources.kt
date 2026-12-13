@@ -6,6 +6,7 @@ import com.material3tim.data.model.GroupNotice
 import com.material3tim.data.model.ChatItem
 import com.material3tim.data.model.ChatMessage
 import com.material3tim.data.model.PendingImage
+import com.material3tim.data.model.RobotButtonItem
 import com.material3tim.data.model.ChatMember
 import com.material3tim.data.model.GroupMemberRole
 import com.material3tim.data.model.ContactDetail
@@ -148,6 +149,12 @@ interface MessageSource {
     fun sendSystemFace(chatId: String, serverId: Int, desc: String): Boolean = false
 
     fun loadMessages(chatId: String): List<ChatMessage>?
+
+    /**
+     * 点击机器人消息的内联键盘按钮（内核 IKernelMsgService.clickInlineKeyboardButton）。
+     * 阻塞（含 5s 回调等待），需在 IO 线程调用；失败返回 false。
+     */
+    fun clickRobotButton(chatId: String, button: RobotButtonItem): Boolean = false
 
     /**
      * 图片查看器用：取一条图片消息的**原图**本地路径（阻塞，IO 线程调用）。

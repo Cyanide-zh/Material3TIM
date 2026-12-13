@@ -104,6 +104,7 @@ import androidx.compose.foundation.text.appendInlineContent
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.SmartToy
 import androidx.compose.material.icons.filled.Call
 import androidx.compose.material.icons.filled.PriorityHigh
 import androidx.compose.material.icons.filled.Videocam
@@ -1389,6 +1390,17 @@ private fun MessageRowMiuix(
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.weight(1f, fill = false),
                     )
+                    // 机器人：昵称后机器头像标（与 M3E 同款位置；Miuix 用 compose Image + vector painter）
+                    if (message.isRobot) {
+                        androidx.compose.foundation.Image(
+                            painter = androidx.compose.ui.graphics.vector.rememberVectorPainter(
+                                androidx.compose.material.icons.Icons.Rounded.SmartToy,
+                            ),
+                            contentDescription = "机器人",
+                            modifier = Modifier.size(14.dp),
+                            colorFilter = androidx.compose.ui.graphics.ColorFilter.tint(colorScheme.primary),
+                        )
+                    }
                 }
             }
             if (message.hasReply || message.replyToContent.isNotBlank() || message.replyToName.isNotBlank()) {
@@ -1694,73 +1706,145 @@ private fun TextBubbleMiuix(
     ) {
         val context = androidx.compose.ui.platform.LocalContext.current
         val uriHandler = remember(context) { openLinkHandler(context) }
+        val navigator = LocalNavigator.current
+        val scope = androidx.compose.runtime.rememberCoroutineScope()
         androidx.compose.runtime.CompositionLocalProvider(
             androidx.compose.ui.platform.LocalUriHandler provides uriHandler,
         ) {
             if (message.markdown.isNotBlank()) {
-                // 机器人 Markdown：块级排版（标题/列表/代码块/引用）+ 内联命令按钮。
-                MarkdownText(
-                    markdown = message.markdown,
-                    colors = MarkdownColors(
-                        // 自己气泡背景是 primary，链接再用 primary 会看不见：改用内容色。
-                        link = if (message.isMe) content else colorScheme.primary,
-                        buttonBackground = colorScheme.primary.copy(alpha = 0.10f),
-                        codeText = content,
-                        codeBackground = colorScheme.surface,
-                        codeString = Color(0xFF4E9A51),
-                        codeNumber = Color(0xFF0B8A8B),
-                        codeComment = colorScheme.onSurfaceVariantSummary,
-                        quoteBar = colorScheme.primary.copy(alpha = 0.45f),
-                        divider = content.copy(alpha = 0.25f),
-                        heading = content,
-                    ),
-                    bodyStyle = androidx.compose.ui.text.TextStyle(
-                        fontSize = 15.sp,
-                        color = content,
-                    ),
-                    onText = { text, style, modifier ->
-                        Text(text = text, style = style, modifier = modifier)
-                    },
-                    onButton = { label, onInvoke ->
-                        Box(
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(50))
-                                .background(colorScheme.primary.copy(alpha = 0.10f))
-                                .clickable(onClick = onInvoke)
-                                .padding(horizontal = 16.dp, vertical = 6.dp),
-                        ) {
-                            Text(
-                                text = label,
-                                fontSize = 13.sp,
-                                color = colorScheme.primary,
-                            )
-                        }
-                    },
-                    onInlineCommand = inlineCmdSender(message),
-                    onImage = { bitmap, widthDp, heightDp, _, _ ->
-                        if (bitmap != null) {
-                            androidx.compose.foundation.Image(
-                                bitmap = bitmap.asImageBitmap(),
-                                contentDescription = null,
-                                modifier = Modifier
-                                    .width(if (widthDp > 0) widthDp.dp else 200.dp)
-                                    .then(
-                                        if (heightDp > 0) Modifier.height(heightDp.dp)
-                                        else Modifier.aspectRatio(bitmap.width.toFloat() / bitmap.height),
-                                    )
-                                    .clip(RoundedCornerShape(8.dp)),
-                            )
-                        } else {
+                // 机器人 Markdown：块级排版 + 内联命令按钮 + type 17 按钮排（Column 垂直排，
+                // Box 语义会让 MarkdownText 与按钮排重叠且不占布局高度）。
+                Column {
+                    MarkdownText(
+                        markdown = message.markdown,
+                        colors = MarkdownColors(
+                            // 自己气泡背景是 primary，链接再用 primary 会看不见：改用内容色。
+                            link = if (message.isMe) content else colorScheme.primary,
+                            buttonBackground = colorScheme.primary.copy(alpha = 0.10f),
+                            codeText = content,
+                            codeBackground = colorScheme.surface,
+                            codeString = Color(0xFF4E9A51),
+                            codeNumber = Color(0xFF0B8A8B),
+                            codeComment = colorScheme.onSurfaceVariantSummary,
+                            quoteBar = colorScheme.primary.copy(alpha = 0.45f),
+                            divider = content.copy(alpha = 0.25f),
+                            heading = content,
+                        ),
+                        bodyStyle = androidx.compose.ui.text.TextStyle(
+                            fontSize = 15.sp,
+                            color = content,
+                        ),
+                        onText = { text, style, modifier ->
+                            Text(text = text, style = style, modifier = modifier)
+                        },
+                        onButton = { label, onInvoke ->
                             Box(
                                 modifier = Modifier
-                                    .width(if (widthDp > 0) widthDp.dp else 200.dp)
-                                    .height(if (heightDp > 0) heightDp.dp else 120.dp)
-                                    .clip(RoundedCornerShape(8.dp))
-                                    .background(colorScheme.surface.copy(alpha = 0.6f)),
-                            )
+                                    .clip(RoundedCornerShape(50))
+                                    .background(colorScheme.primary.copy(alpha = 0.10f))
+                                    .clickable(onClick = onInvoke)
+                                    .padding(horizontal = 16.dp, vertical = 6.dp),
+                            ) {
+                                Text(
+                                    text = label,
+                                    fontSize = 13.sp,
+                                    color = colorScheme.primary,
+                                )
+                            }
+                        },
+                        onInlineCommand = inlineCmdSender(message),
+                        onImage = { bitmap, widthDp, heightDp, _, localPathNow ->
+                            if (bitmap != null) {
+                                androidx.compose.foundation.Image(
+                                    bitmap = bitmap.asImageBitmap(),
+                                    contentDescription = null,
+                                    // 宽度按尺寸标记、高度按图片实际比例（标记高与真实图片
+                                    // 不符时定死高度会上下留白）。
+                                    modifier = Modifier
+                                        .width(if (widthDp > 0) widthDp.dp else 200.dp)
+                                        .aspectRatio(bitmap.width.toFloat() / bitmap.height)
+                                        .clip(RoundedCornerShape(8.dp))
+                                        // 点击进图片预览（localPath 点击时现算）。
+                                        .clickable {
+                                            localPathNow?.invoke()?.let {
+                                                navigator.push(
+                                                    Route.ChatImage(
+                                                        imagePath = it,
+                                                        chatId = message.chatId,
+                                                        msgId = message.msgId,
+                                                        elementId = 0L,
+                                                    ),
+                                                )
+                                            }
+                                        },
+                                )
+                            } else {
+                                Box(
+                                    modifier = Modifier
+                                        .width(if (widthDp > 0) widthDp.dp else 200.dp)
+                                        .height(if (heightDp > 0) heightDp.dp else 120.dp)
+                                        .clip(RoundedCornerShape(8.dp))
+                                        .background(colorScheme.surface.copy(alpha = 0.6f)),
+                                )
+                            }
+                        },
+                    )
+                    // 内联键盘（type 17）：按服务端 rows 分行、行内均分撑满（官方键盘
+                    // grid 等宽；单按钮行天然独占整行），点击经内核回传执行 bot 命令。
+                    if (message.robotButtons.isNotEmpty()) {
+                        Column(
+                            modifier = Modifier.padding(top = 6.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            message.robotButtons.forEach { row ->
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                ) {
+                                    row.forEach { button ->
+                                        Box(
+                                            modifier = Modifier
+                                                .weight(1f)
+                                                .clip(RoundedCornerShape(12.dp))
+                                                .background(colorScheme.primary.copy(alpha = 0.10f))
+                                                .clickable {
+                                                    scope.launch(kotlinx.coroutines.Dispatchers.IO) {
+                                                        val ok =
+                                                            com.material3tim.data.source.AppDataSources.messageSource
+                                                                ?.clickRobotButton(message.chatId, button) ?: false
+                                                        if (!ok) {
+                                                            kotlinx.coroutines.withContext(
+                                                                kotlinx.coroutines.Dispatchers.Main,
+                                                            ) {
+                                                                android.widget.Toast.makeText(
+                                                                    context,
+                                                                    context.getString(
+                                                                        com.material3tim.R.string.chat_attach_send_failed,
+                                                                    ),
+                                                                    android.widget.Toast.LENGTH_SHORT,
+                                                                ).show()
+                                                            }
+                                                        }
+                                                    }
+                                                }
+                                                .padding(vertical = 7.dp),
+                                        ) {
+                                            Text(
+                                                text = button.label,
+                                                fontSize = 13.sp,
+                                                color = colorScheme.primary,
+                                                maxLines = 1,
+                                                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                                                textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                                                modifier = Modifier.fillMaxWidth(),
+                                            )
+                                        }
+                                    }
+                                }
+                            }
                         }
-                    },
-                )
+                    }
+                }
             } else {
                 Text(
                     // 自己气泡背景是 primary，链接再用 primary 会看不见：改用内容色 + 下划线。
@@ -3443,13 +3527,30 @@ private fun ChatTopBarTitleWithAvatarMiuix(
             },
             {
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    Text(
-                        text = chat.name,
-                        style = MiuixTheme.textStyles.title3,
-                        color = MiuixTheme.colorScheme.onSurface,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(
+                            text = chat.name,
+                            style = MiuixTheme.textStyles.title3,
+                            color = MiuixTheme.colorScheme.onSurface,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f, fill = false),
+                        )
+                        // 机器人会话：顶栏名称后机器头像标（与 M3E 同款位置）
+                        if (chat.isRobot) {
+                            Spacer(Modifier.width(5.dp))
+                            androidx.compose.foundation.Image(
+                                painter = androidx.compose.ui.graphics.vector.rememberVectorPainter(
+                                    androidx.compose.material.icons.Icons.Rounded.SmartToy,
+                                ),
+                                contentDescription = "机器人",
+                                modifier = Modifier.size(19.dp),
+                                colorFilter = androidx.compose.ui.graphics.ColorFilter.tint(
+                                    MiuixTheme.colorScheme.onSurface,
+                                ),
+                            )
+                        }
+                    }
                     if (subtitle.isNotEmpty()) {
                         Text(
                             text = subtitle,

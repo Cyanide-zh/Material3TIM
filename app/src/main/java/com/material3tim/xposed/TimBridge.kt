@@ -4461,7 +4461,7 @@ internal object TimBridge {
             isGroup -> peerName?.takeIf { it.isNotBlank() }
                 ?: memberName?.takeIf { it.isNotBlank() }
                 ?: "群聊($peerUin)"
-            else -> remark?.takeIf { it.isNotBlank() }
+            else -> remark?.takeIf { it.isNotBlank() && it != "QQ用户" }
                 ?: peerName?.takeIf { it.isNotBlank() }
                 ?: memberName?.takeIf { it.isNotBlank() }
                 ?: "QQ用户($peerUin)"
@@ -4573,6 +4573,8 @@ internal object TimBridge {
             avatarSeed = seed,
             memberCount = 0,
             isOnline = online,
+            // 机器人会话（私聊 bot）：首页列表与聊天顶栏名称旁显示机器人图标
+            isRobot = !isGroup && !isTroopAssistant && dataLineKind == 0 && isRobotUin(peerUin),
             draft = draft,
             avatarPath = avatarPath,
             dataLineKind = dataLineKind,
@@ -4587,7 +4589,8 @@ internal object TimBridge {
 
     private fun sendRemarkSafe(info: Any, memberName: String?, nickName: String?): String? {
         val remark = invokeGetter(info, "getSendRemarkName") as? String
-        return remark?.takeIf { it.isNotBlank() }
+        // 「QQ用户」是服务器塞的默认 remark（bot/陌生人），跳过——真名在 nick。
+        return remark?.takeIf { it.isNotBlank() && it != "QQ用户" }
             ?: memberName?.takeIf { it.isNotBlank() }
             ?: nickName?.takeIf { it.isNotBlank() }
     }
@@ -8578,8 +8581,11 @@ internal object TimBridge {
         val senderName = if (isMe) {
             "我"
         } else {
+            // 「QQ用户」是服务器塞的默认 remark（bot/陌生人都可能有），不是真实备注——
+            // 不能让它遮住真名（bot 的 nick=该隐 被显示成 QQ用户 的根因）。
             listOf(
-                invokeGetter(record, "getSendRemarkName") as? String,
+                (invokeGetter(record, "getSendRemarkName") as? String)
+                    ?.takeIf { it.isNotBlank() && it != "QQ用户" },
                 invokeGetter(record, "getSendMemberName") as? String,
                 invokeGetter(record, "getSendNickName") as? String,
                 invokeGetter(record, "getPeerName") as? String,
@@ -8600,10 +8606,18 @@ internal object TimBridge {
         // probe：map 出口实况（每消息一次）——type/elementId/path 全打，定位
         // 「图片 #170px」消息的真实形态与 pic thumb 触发条件为何不满足。
         if (probeMapLogged.add(msgId)) {
+            // probe：bot 名称定位——四个名称字段 + uid/uin 实况（bot 的 nick 字段
+            // 可能为空，需要知道真实数据在哪个字段/是否要另拉资料）。
+            fun recordStr(name: String): String =
+                (invokeGetter(record, name) as? String).orEmpty().take(24)
             Log.i(
                 TAG,
                 "probe: map msg=$msgId type=${described.type} elem=${described.elementId} " +
-                    "path=${described.imagePath?.take(70)} parts=${parts.size} md=${described.markdown.take(40)}",
+                    "path=${described.imagePath?.take(50)} parts=${parts.size} " +
+                    "md=${described.markdown.take(30)} " +
+                    "uid=${senderUid.take(24)} uin=${senderUin} " +
+                    "remark=${recordStr("getSendRemarkName")} member=${recordStr("getSendMemberName")} " +
+                    "nick=${recordStr("getSendNickName")} peer=${recordStr("getPeerName")}",
             )
         }
         val replyInfo = extractReplyInfo(elements)
@@ -8696,6 +8710,20 @@ internal object TimBridge {
             arkPrompt = described.arkPrompt,
             arkGroupNotice = described.arkGroupNotice,
             markdown = described.markdown,
+            isRobot = !isMe && isRobotUin(senderUin),
+            robotButtons = if (described.robotButtons.isEmpty()) {
+                emptyList()
+            } else {
+                described.robotButtons.map { row ->
+                    row.map {
+                        it.copy(
+                            msgSeq = recordSeq,
+                            chatType = meta?.chatType ?: 0,
+                            peerUid = meta?.peerUid.orEmpty(),
+                        )
+                    }
+                }
+            },
             redPacketBillNo = described.redPacketBillNo,
             redPacketAuthkey = described.redPacketAuthkey,
             redPacketChannel = described.redPacketChannel,
@@ -8764,6 +8792,8 @@ internal object TimBridge {
         val callVideo: Boolean = false,
         /** 机器人 Markdown 原文（MarkdownElement.content）：非空时 UI 走 Markdown 渲染。 */
         val markdown: String = "",
+        /** 内联键盘按钮（type 17，按 rows 分组）：气泡下方渲染。 */
+        val robotButtons: List<List<com.material3tim.data.model.RobotButtonItem>> = emptyList(),
         /** 超级表情：Lottie JSON / 静态兜底图本地路径。 */
         val superEmojiLottiePath: String? = null,
         val superEmojiImagePath: String? = null,
@@ -10727,6 +10757,8 @@ internal object TimBridge {
         val textBuffer = StringBuilder()
         // bot markdown 原文暂存（md+pic 混排时 primary 的 markdown 字段）。
         var markdownRaw = ""
+        // 内联键盘按钮暂存（type 17，气泡下方渲染，按 rows 分组）。
+        var robotButtons = emptyList<List<com.material3tim.data.model.RobotButtonItem>>()
         fun flushText() {
             if (textBuffer.isNotEmpty()) {
                 parts.add(ChatPart(kind = ChatPartKind.TEXT, text = textBuffer.toString()))
@@ -10835,6 +10867,42 @@ internal object TimBridge {
                         ?.let { parts.add(it) }
                 }
                 ELEMENT_TYPE_REPLY -> Unit // 引用元素不参与正文
+                ELEMENT_TYPE_INLINE_KEYBOARD -> {
+                    // 机器人内联键盘（消息下方按钮排）：收集 label/id/data/enter/isReply，
+                    // 点击走内核 clickInlineKeyboardButton（见 clickRobotButton）。
+                    runCatching {
+                        val kb = invokeGetter(element, "getInlineKeyboardElement")
+                        val appid = (kb?.let { invokeGetter(it, "getBotAppid") } as? Number)?.toLong() ?: 0L
+                        val rows = (kb?.let { invokeGetter(it, "getRows") } as? List<*>).orEmpty()
+                        // 保留服务端的 row 分组（每 row 一行渲染）；anchor 非 0 = 大按钮独占行
+                        robotButtons = rows.mapNotNull { row ->
+                            (row?.let { invokeGetter(it, "getButtons") } as? List<*>).orEmpty()
+                                .mapNotNull { btn ->
+                                    val label = (btn?.let { invokeGetter(it, "getLabel") } as? String)
+                                        ?.takeIf { it.isNotBlank() } ?: return@mapNotNull null
+                                    com.material3tim.data.model.RobotButtonItem(
+                                        label = label,
+                                        buttonId = (btn.let { invokeGetter(it, "getId") } as? String).orEmpty(),
+                                        callbackData = (btn.let { invokeGetter(it, "getData") } as? String).orEmpty(),
+                                        enter = (btn.let { invokeGetter(it, "getEnter") } as? Boolean) ?: false,
+                                        isReply = (btn.let { invokeGetter(it, "getIsReply") } as? Boolean) ?: false,
+                                        botAppid = appid,
+                                        anchor = (btn.let { invokeGetter(it, "getAnchor") } as? Number)?.toInt() ?: 0,
+                                    )
+                                }
+                        }.filter { it.isNotEmpty() }
+                        if (robotButtons.isNotEmpty()) {
+                            Log.i(
+                                TAG,
+                                "robotKeyboard: msg=$msgId rows=${robotButtons.size} " +
+                                    "anchors=${robotButtons.flatten().map { it.anchor }} " +
+                                    "labels=${robotButtons.flatten().map { it.label }.take(9)}",
+                            )
+                        }
+                    }.onFailure {
+                        Log.w(TAG, "robotKeyboard: parse failed ${it.javaClass.simpleName} ${it.message}")
+                    }
+                }
                 ELEMENT_TYPE_MARKDOWN -> {
                     // bot markdown 进 parts 流程（不降级单元素路径）：md+pic 混排消息
                     //（如「随机表情包」）走 describeElements 会在 markdown 就 return，
@@ -10867,6 +10935,7 @@ internal object TimBridge {
                     ChatMessageType.TEXT,
                     part.text,
                     markdown = markdownRaw,
+                    robotButtons = robotButtons,
                 )
                 ChatPartKind.IMAGE -> ElementInfo(
                     type = ChatMessageType.IMAGE,
@@ -10899,6 +10968,7 @@ internal object TimBridge {
             },
             content = textContent,
             markdown = markdownRaw,
+            robotButtons = robotButtons,
             imagePath = firstImage?.imagePath,
             imageWidth = firstImage?.imageWidth ?: 0,
             imageHeight = firstImage?.imageHeight ?: 0,
@@ -12006,6 +12076,88 @@ internal object TimBridge {
     private const val ELEMENT_TYPE_SHARE_LOCATION = 28
     private const val ELEMENT_TYPE_WALLET = 9
     private const val ELEMENT_TYPE_ARK = 10
+    private const val ELEMENT_TYPE_INLINE_KEYBOARD = 17
+
+    /**
+     * 点击机器人内联键盘按钮（内核 IKernelMsgService.clickInlineKeyboardButton，
+     * InlineKeyboardClickInfo{guildId="", peerUid, botAppid, msgSeq, buttonId,
+     * callbackData, dmFlag=0, chatType}）。阻塞 ≤5s 等回调；失败 false。
+     */
+    fun clickRobotButton(chatId: String, button: com.material3tim.data.model.RobotButtonItem): Boolean {
+        if (!isHost || button.buttonId.isBlank()) return false
+        if (!ensureServices()) return false
+        val cl = hostClassLoader() ?: return false
+        val service = msgService ?: return false
+        val meta = chatMeta[chatId] ?: return false
+        return runCatching {
+            val infoClass = Class.forName(
+                "com.tencent.qqnt.kernel.nativeinterface.InlineKeyboardClickInfo", false, cl,
+            )
+            val ctor = infoClass.constructors.firstOrNull { it.parameterCount == 8 } ?: return@runCatching false
+            val info = ctor.newInstance(
+                "",                    // guildId（普通群/私聊空）
+                meta.peerUid,          // peerUid
+                button.botAppid,      // botAppid
+                button.msgSeq,        // msgSeq
+                button.buttonId,      // buttonId
+                button.callbackData,  // callbackData
+                0,                     // dmFlag
+                button.chatType,       // chatType
+            )
+            val cbClass = Class.forName(
+                "com.tencent.qqnt.kernel.nativeinterface.IClickInlineKeyboardButtonCallback", false, cl,
+            )
+            val latch = java.util.concurrent.CountDownLatch(1)
+            val result = arrayOf(-1)
+            val callback = java.lang.reflect.Proxy.newProxyInstance(cl, arrayOf(cbClass)) { _, m, args ->
+                // 回调方法名可能是 onResult/onError——统一记 code 后放行
+                val first = args?.firstOrNull()
+                result[0] = (first as? Number)?.toInt() ?: 0
+                Log.i(TAG, "robotKeyboard: click cb method=${m.name} arg=${first}")
+                latch.countDown()
+                null
+            }
+            val method = service.javaClass.methods.firstOrNull {
+                it.name == "clickInlineKeyboardButton" && it.parameterCount == 2
+            } ?: return@runCatching false
+            mainHandler.post {
+                runCatching { method.invoke(service, info, callback) }
+                    .onFailure {
+                        Log.w(TAG, "robotKeyboard: click invoke failed ${it.javaClass.simpleName} ${it.message}")
+                        latch.countDown()
+                    }
+            }
+            latch.await(5_000L, java.util.concurrent.TimeUnit.MILLISECONDS)
+            Log.i(TAG, "robotKeyboard: clicked label=${button.label} result=${result[0]}")
+            result[0] == 0
+        }.onFailure {
+            Log.w(TAG, "robotKeyboard: click failed ${it.javaClass.simpleName} ${it.message}")
+            false
+        }.getOrDefault(false)
+    }
+
+    /**
+     * 机器人识别：TIM QRoute `com.tencent.qqnt.robot.api.IRobotServiceApi.isRobotUin(uin)`。
+     * per-uin 缓存（反射一次）；失败按非机器人处理。
+     */
+    private val robotUinCache = java.util.concurrent.ConcurrentHashMap<Long, Boolean>()
+
+    fun isRobotUin(uin: Long): Boolean {
+        if (uin <= 0L) return false
+        return robotUinCache.getOrPut(uin) {
+            runCatching {
+                val cl = hostClassLoader() ?: return@runCatching false
+                val qroute = Class.forName("com.tencent.mobileqq.qroute.QRoute", false, cl)
+                val apiClass = Class.forName(
+                    "com.tencent.qqnt.robot.api.IRobotServiceApi", false, cl,
+                )
+                val api = qroute.getMethod("api", Class::class.java).invoke(null, apiClass)
+                    ?: return@runCatching false
+                api.javaClass.getMethod("isRobotUin", String::class.java)
+                    .invoke(api, uin.toString()) as? Boolean ?: false
+            }.getOrDefault(false)
+        }
+    }
 
     // ---------------------------------------------------------------------
     // 聊天信息页：群资料 / 群成员 / 单聊资料
@@ -24952,6 +25104,11 @@ internal class TimMessageSource : MessageSource {
         TimBridge.sendSystemFace(chatId, serverId, desc)
 
     override fun loadMessages(chatId: String): List<ChatMessage>? = TimBridge.loadMessages(chatId)
+
+    override fun clickRobotButton(
+        chatId: String,
+        button: com.material3tim.data.model.RobotButtonItem,
+    ): Boolean = TimBridge.clickRobotButton(chatId, button)
 
     override fun loadOlderMessages(chatId: String, count: Int): List<ChatMessage>? =
         TimBridge.loadOlderMessages(chatId, count)

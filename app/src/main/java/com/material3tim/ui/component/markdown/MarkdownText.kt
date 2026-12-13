@@ -387,7 +387,7 @@ fun MarkdownText(
         widthDp: Int,
         heightDp: Int,
         url: String,
-        localPath: String?,
+        localPathNow: (() -> String?)?,
     ) -> Unit = { _, _, _, _, _ -> },
     onInlineCommand: (command: String, autoSend: Boolean) -> Unit = { _, _ -> },
     /** 内联命令按钮（胶囊样式随 UI 风格；点击调用 onInlineCommand(command, autoSend)）。 */
@@ -444,8 +444,8 @@ fun MarkdownText(
                     inline(block.text, bodyStyle, Modifier.weight(1f))
                 }
                 is MdBlock.CodeBlock -> CodeBlockView(block, colors)
-                is MdBlock.Image -> MarkdownImage(block) { bmp, w, h, url, local ->
-                    onImage(bmp, w, h, url, local)
+                is MdBlock.Image -> MarkdownImage(block) { bmp, w, h, url, localPathNow ->
+                    onImage(bmp, w, h, url, localPathNow)
                 }
                 is MdBlock.InlineButton -> onButton(block.label) {
                     parseInlineCmd(block.url)?.let { (command, autoSend) ->
@@ -548,17 +548,17 @@ private fun md5Of(input: String): String = java.security.MessageDigest.getInstan
 @Composable
 private fun MarkdownImage(
     block: MdBlock.Image,
-    onImage: @Composable (android.graphics.Bitmap?, Int, Int, String, String?) -> Unit,
+    onImage: @Composable (android.graphics.Bitmap?, Int, Int, String, (() -> String?)?) -> Unit,
 ) {
     val context = androidx.compose.ui.platform.LocalContext.current
     val bitmap = remember(block.url) {
         androidx.compose.runtime.mutableStateOf(mdImageMemory.get(block.url))
     }
-    // 本地缓存路径（下载成功即存在）：UI 点击进图片预览用。
-    val localPath = remember(block.url) {
+    // 本地缓存路径：点击时现算（下载完成的时机不确定，remember(url) 会在下载前
+    // 固化为 null 且不再更新——之前点击进预览永远无响应的根因）。
+    fun localPathNow(): String? =
         java.io.File(java.io.File(context.cacheDir, "m3tim_md_img"), md5Of(block.url) + ".img")
-            .let { if (it.isFile && it.length() > 0L) it.absolutePath else null }
-    }
+            .takeIf { it.isFile && it.length() > 0L }?.absolutePath
     androidx.compose.runtime.LaunchedEffect(block.url) {
         if (bitmap.value != null) return@LaunchedEffect
         kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
@@ -607,7 +607,7 @@ private fun MarkdownImage(
             }
         }
     }
-    onImage(bitmap.value, block.widthDp, block.heightDp, block.url, localPath)
+    onImage(bitmap.value, block.widthDp, block.heightDp, block.url, ::localPathNow)
 }
 
 
