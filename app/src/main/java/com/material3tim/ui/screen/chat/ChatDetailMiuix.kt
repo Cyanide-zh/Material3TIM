@@ -1705,7 +1705,7 @@ private fun RobotInlineKeyboardMiuix(
         rows.forEach { row ->
             if (row.size == 1 || row.any { it.anchor != 0 }) {
                 row.forEach { button ->
-                    RobotTextButtonMiuix(
+                    RobotButtonMiuix(
                         button = button,
                         enabled = !busy,
                         onClick = { onClick(button) },
@@ -1718,7 +1718,7 @@ private fun RobotInlineKeyboardMiuix(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     row.forEach { button ->
-                        RobotTextButtonMiuix(
+                        RobotButtonMiuix(
                             button = button,
                             enabled = !busy,
                             onClick = { onClick(button) },
@@ -1731,25 +1731,30 @@ private fun RobotInlineKeyboardMiuix(
     }
 }
 
-/** Miuix bot 键盘：与 M3E 一致的蓝色可点击文字，不加背景。 */
 @Composable
-private fun RobotTextButtonMiuix(
+private fun RobotButtonMiuix(
     button: com.material3tim.data.model.RobotButtonItem,
     enabled: Boolean,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    Text(
-        text = button.label,
-        fontSize = 13.sp,
-        color = colorScheme.primary,
-        maxLines = 1,
-        overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
-        textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+    Box(
         modifier = modifier
+            .clip(RoundedCornerShape(12.dp))
+            .background(colorScheme.primary.copy(alpha = 0.10f))
             .clickable(enabled = enabled, onClick = onClick)
-            .padding(horizontal = 4.dp, vertical = 3.dp),
-    )
+            .padding(vertical = 7.dp),
+    ) {
+        Text(
+            text = button.label,
+            fontSize = 13.sp,
+            color = colorScheme.primary,
+            maxLines = 1,
+            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+            textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+            modifier = Modifier.fillMaxWidth(),
+        )
+    }
 }
 
 @Composable
@@ -1820,19 +1825,15 @@ private fun TextBubbleMiuix(
                             Text(text = text, style = style, modifier = modifier)
                         },
                         onButton = { label, onInvoke ->
-                            Box(
+                            // bot Markdown 内联命令：只保留蓝色可点击文字，不再加浅色按钮底。
+                            Text(
+                                text = label,
+                                fontSize = 13.sp,
+                                color = colorScheme.primary,
                                 modifier = Modifier
-                                    .clip(RoundedCornerShape(50))
-                                    .background(colorScheme.primary.copy(alpha = 0.10f))
                                     .clickable(onClick = onInvoke)
-                                    .padding(horizontal = 16.dp, vertical = 6.dp),
-                            ) {
-                                Text(
-                                    text = label,
-                                    fontSize = 13.sp,
-                                    color = colorScheme.primary,
-                                )
-                            }
+                                    .padding(horizontal = 2.dp, vertical = 2.dp),
+                            )
                         },
                         onInlineCommand = inlineCmdSender(message),
                         onImage = { bitmap, widthDp, heightDp, _, localPathNow ->
