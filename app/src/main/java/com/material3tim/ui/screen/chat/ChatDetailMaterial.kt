@@ -142,6 +142,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Badge
 import androidx.compose.material3.LocalContentColor
+import androidx.compose.material3.ButtonGroupDefaults
 import androidx.compose.material3.MaterialShapes
 import androidx.compose.material3.toPath
 import androidx.compose.material3.MaterialTheme
@@ -232,7 +233,9 @@ import com.material3tim.data.model.RobotButtonItem
 import com.material3tim.data.model.ChatPartKind
 import com.material3tim.ui.component.ChatAvatar
 import com.material3tim.ui.component.material.trackPressPosition
+import com.material3tim.ui.component.material.ExpressiveToggleButton
 import com.material3tim.ui.component.material.OffsetAnchoredExpressiveMenu
+import com.material3tim.ui.component.material.expressiveToggleButtonColors
 import com.material3tim.ui.component.SuperEmojiAnimation
 import com.material3tim.ui.component.SystemFaceAnimation
 import com.material3tim.ui.component.DataLineAvatar
@@ -1698,12 +1701,13 @@ private fun RobotInlineKeyboardMaterial(
         verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
         rows.forEach { row ->
-            // anchor 非 0 或单按钮行：按钮独占整行；普通行内按数量均分。
-            if (row.size == 1 || row.any { it.anchor != 0 }) {
+            val fullWidthRow = row.size == 1 || row.any { it.anchor != 0 }
+            if (fullWidthRow) {
                 row.forEach { button ->
-                    RobotButtonMaterial(
+                    RobotExpressiveButton(
                         button = button,
                         enabled = !busy,
+                        shapes = ButtonGroupDefaults.connectedLeadingButtonShapes(),
                         onClick = { onClick(button) },
                         modifier = Modifier.fillMaxWidth(),
                     )
@@ -1711,12 +1715,19 @@ private fun RobotInlineKeyboardMaterial(
             } else {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    horizontalArrangement = Arrangement.spacedBy(
+                        ButtonGroupDefaults.ConnectedSpaceBetween,
+                    ),
                 ) {
-                    row.forEach { button ->
-                        RobotButtonMaterial(
+                    row.forEachIndexed { index, button ->
+                        RobotExpressiveButton(
                             button = button,
                             enabled = !busy,
+                            shapes = when (index) {
+                                0 -> ButtonGroupDefaults.connectedLeadingButtonShapes()
+                                row.lastIndex -> ButtonGroupDefaults.connectedTrailingButtonShapes()
+                                else -> ButtonGroupDefaults.connectedMiddleButtonShapes()
+                            },
                             onClick = { onClick(button) },
                             modifier = Modifier.weight(1f),
                         )
@@ -1724,6 +1735,36 @@ private fun RobotInlineKeyboardMaterial(
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun RobotExpressiveButton(
+    button: com.material3tim.data.model.RobotButtonItem,
+    enabled: Boolean,
+    shapes: androidx.compose.material3.ToggleButtonShapes,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    ExpressiveToggleButton(
+        checked = false,
+        onCheckedChange = { checked -> if (checked) onClick() },
+        shapes = shapes,
+        modifier = modifier,
+        enabled = enabled,
+        colors = expressiveToggleButtonColors(
+            containerColor = MaterialTheme.colorScheme.secondaryContainer,
+            contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+        ),
+    ) {
+        Text(
+            text = button.label,
+            style = MaterialTheme.typography.labelLarge,
+            fontWeight = FontWeight.Medium,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+        )
     }
 }
 
