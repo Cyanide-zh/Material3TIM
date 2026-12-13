@@ -220,13 +220,12 @@ private fun parseBlocks(raw: String): List<MdBlock> {
 }
 
 /** 行内解析：**粗**、*斜*、~~删~~、`码`、[链](url)、![图](url)；
- * [x](mqqapi://aio/inlinecmd...) 为行内命令按钮（胶囊底色 + 可点）。 */
+ * [x](mqqapi://aio/inlinecmd...) 为行内命令文字（链接色 + 可点，不加底色）。 */
 private fun parseInline(
     text: String,
     linkColor: Color,
     codeColor: Color,
     codeBackground: Color,
-    buttonBackground: Color,
     onInlineCommand: (String, Boolean) -> Unit,
 ): AnnotatedString = buildAnnotatedString {
     var i = 0
@@ -269,7 +268,6 @@ private fun parseInline(
                                         SpanStyle(
                                             color = linkColor,
                                             fontWeight = FontWeight.Medium,
-                                            background = buttonBackground,
                                         ),
                                     ),
                                 ) {
@@ -357,8 +355,6 @@ private fun parseInline(
 /** Markdown 渲染颜色（由两套 UI 按各自主题提供）。 */
 data class MarkdownColors(
     val link: Color,
-    /** 行内/块级命令按钮的胶囊底色。 */
-    val buttonBackground: Color,
     /** 代码高亮：字符串 / 数字 / 注释。 */
     val codeString: Color,
     val codeNumber: Color,
@@ -401,7 +397,6 @@ fun MarkdownText(
                 colors.link,
                 colors.codeText,
                 colors.codeBackground,
-                colors.buttonBackground,
                 onInlineCommand,
             ),
             style,

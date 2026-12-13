@@ -1816,7 +1816,6 @@ private fun TextBubbleMaterial(
                         markdown = message.markdown,
                         colors = MarkdownColors(
                             link = if (message.isMe) content else MaterialTheme.colorScheme.primary,
-                        buttonBackground = MaterialTheme.colorScheme.primary.copy(alpha = 0.10f),
                         codeText = content,
                         codeBackground = MaterialTheme.colorScheme.surfaceContainerHighest,
                         codeString = Color(0xFF4E9A51),

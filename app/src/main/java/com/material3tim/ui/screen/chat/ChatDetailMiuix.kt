@@ -1807,7 +1807,6 @@ private fun TextBubbleMiuix(
                         colors = MarkdownColors(
                             // 自己气泡背景是 primary，链接再用 primary 会看不见：改用内容色。
                             link = if (message.isMe) content else colorScheme.primary,
-                            buttonBackground = colorScheme.primary.copy(alpha = 0.10f),
                             codeText = content,
                             codeBackground = colorScheme.surface,
                             codeString = Color(0xFF4E9A51),
