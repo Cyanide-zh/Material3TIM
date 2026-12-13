@@ -561,14 +561,8 @@ fun MainScreen(
                         switchAccounts.forEachIndexed { index, account ->
                             SelectableDropdownMenuItem(
                                 text = {
-                                    Text(
-                                        text = account.displayName,
-                                        color = if (account.isCurrent) {
-                                            MaterialTheme.colorScheme.primary
-                                        } else {
-                                            MaterialTheme.colorScheme.onSurface
-                                        },
-                                    )
+                                    // M3E 不做当前账号文字上色；当前账号颜色区分只在 Miuix Glass 菜单里。
+                                    Text(text = account.displayName)
                                 },
                                 selected = account.isCurrent,
                                 shapes = MenuDefaults.itemShape(
