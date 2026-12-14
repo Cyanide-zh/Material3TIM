@@ -41,6 +41,7 @@ import androidx.compose.material.icons.filled.AccountCircle
 import androidx.compose.material.icons.filled.Chat
 import androidx.compose.material.icons.filled.Face
 import androidx.compose.material.icons.filled.Forum
+import androidx.compose.material.icons.filled.SwipeVertical
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.TouchApp
@@ -244,6 +245,22 @@ fun SettingPagerMiuix(
                                 },
                                 checked = uiState.showChannelOnHome,
                                 onCheckedChange = actions.onSetShowChannelOnHome,
+                            )
+                        },
+                        CardItem("enableImeDrag") {
+                            SwitchPreference(
+                                title = stringResource(R.string.settings_ime_drag),
+                                summary = stringResource(R.string.settings_ime_drag_summary),
+                                startAction = {
+                                    Icon(
+                                        imageVector = Icons.Filled.SwipeVertical,
+                                        contentDescription = null,
+                                        modifier = Modifier.padding(end = 6.dp),
+                                        tint = colorScheme.onBackground,
+                                    )
+                                },
+                                checked = uiState.enableImeDrag,
+                                onCheckedChange = actions.onSetEnableImeDrag,
                             )
                         },
                         CardItem("quickReply") {

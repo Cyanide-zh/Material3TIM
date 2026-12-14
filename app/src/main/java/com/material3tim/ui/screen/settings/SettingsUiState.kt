@@ -28,6 +28,8 @@ data class SettingsUiState(
     val showChatTopBarAvatar: Boolean = true,
     /** 首页消息列表显示「频道」入口卡片。 */
     val showChannelOnHome: Boolean = false,
+    /** 允许拖动聊天列表/输入栏呼出或收起输入法。 */
+    val enableImeDrag: Boolean = true,
 
     /** 通知快捷回复常用语（换行分隔）。 */
     val quickReplyTexts: String = "",
@@ -56,5 +58,6 @@ data class SettingsScreenActions(
     val onSetDoubleTapPlusOne: (Boolean) -> Unit,
     val onSetShowChatTopBarAvatar: (Boolean) -> Unit,
     val onSetShowChannelOnHome: (Boolean) -> Unit,
+    val onSetEnableImeDrag: (Boolean) -> Unit,
     val onSaveQuickReply: (String, Map<String, Int>) -> Unit,
 )

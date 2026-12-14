@@ -269,6 +269,7 @@ internal fun ChatDetailMiuix(
     chat: ChatItem,
     messages: List<ChatMessage>,
     showTopBarAvatar: Boolean = true,
+    allowImeDrag: Boolean = true,
     composer: ChatComposerState,
     onBack: () -> Unit,
     onOpenInfo: () -> Unit,
@@ -2730,6 +2731,7 @@ private fun SystemMessageMiuix(text: String) {
 private fun ChatInputBarMiuix(
     composer: ChatComposerState,
     imeDrag: ImeInsetDragController,
+    allowImeDrag: Boolean = true,
     onSend: (String) -> Unit,
     onEmojiClick: () -> Unit,
     onAttachClick: () -> Unit,
@@ -2815,7 +2817,7 @@ private fun ChatInputBarMiuix(
                 // 面板占位时禁用（面板与键盘互斥，手势不得抢位）。
                 .imeDragGestures(
                     imeDrag,
-                    enabled = { composer.panel == ChatPanel.None },
+                    enabled = { allowImeDrag && composer.panel == ChatPanel.None },
                 )
                 // 玻璃模式：顶栏按钮同款材质/描边的玻璃面板；否则不透明 surfaceContainerHigh。
                 // 两种模式的圆角一致（22dp），切换顶栏风格时布局不跳动。

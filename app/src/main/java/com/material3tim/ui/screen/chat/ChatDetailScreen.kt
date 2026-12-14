@@ -693,6 +693,10 @@ private fun ChatDetailContent(
     var showChatTopBarAvatar by remember {
         mutableStateOf(runCatching { SettingsRepositoryImpl().showChatTopBarAvatar }.getOrDefault(true))
     }
+    // 拖动聊天页/输入栏呼出键盘开关（默认开；从设置页切回时 ON_RESUME 重新读取）。
+    var allowImeDrag by remember {
+        mutableStateOf(runCatching { SettingsRepositoryImpl().enableImeDrag }.getOrDefault(true))
+    }
     val plusOneSettingsLifecycle = LocalLifecycleOwner.current
     DisposableEffect(plusOneSettingsLifecycle) {
         val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
@@ -702,6 +706,9 @@ private fun ChatDetailContent(
                 }.getOrDefault(false)
                 showChatTopBarAvatar = runCatching {
                     SettingsRepositoryImpl().showChatTopBarAvatar
+                }.getOrDefault(true)
+                allowImeDrag = runCatching {
+                    SettingsRepositoryImpl().enableImeDrag
                 }.getOrDefault(true)
             }
         }
@@ -2141,6 +2148,7 @@ private fun ChatDetailContent(
             onRetryFailedMessage = { message -> retryMessage = message },
             showPlusOne = showDoubleTapPlusOne,
             showTopBarAvatar = showChatTopBarAvatar,
+            allowImeDrag = allowImeDrag,
             onDeleteMessage = onDeleteMessage,
             onRecallMessage = onRecallMessage,
             onFileClick = onFileClick,
@@ -2205,6 +2213,7 @@ private fun ChatDetailContent(
             onRetryFailedMessage = { message -> retryMessage = message },
             showPlusOne = showDoubleTapPlusOne,
             showTopBarAvatar = showChatTopBarAvatar,
+            allowImeDrag = allowImeDrag,
             onDeleteMessage = onDeleteMessage,
             onRecallMessage = onRecallMessage,
             onFileClick = onFileClick,

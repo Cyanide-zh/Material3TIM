@@ -95,6 +95,10 @@ class SettingsRepositoryImpl : SettingsRepository {
         get() = prefs.getBoolean(KEY_SHOW_CHANNEL_ON_HOME, false)
         set(value) = prefs.edit { putBoolean(KEY_SHOW_CHANNEL_ON_HOME, value) }
 
+    override var enableImeDrag: Boolean
+        get() = prefs.getBoolean("enable_ime_drag", true)
+        set(value) = prefs.edit { putBoolean("enable_ime_drag", value) }
+
     override var showTopAppBar: Boolean
         get() = prefs.getBoolean("show_top_app_bar", true)
         set(value) = prefs.edit { putBoolean("show_top_app_bar", value) }

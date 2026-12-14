@@ -49,6 +49,7 @@ class SettingsViewModel(
                     enableDoubleTapPlusOne = repo.enableDoubleTapPlusOne,
                     showChatTopBarAvatar = repo.showChatTopBarAvatar,
                     showChannelOnHome = repo.showChannelOnHome,
+                    enableImeDrag = repo.enableImeDrag,
                     quickReplyTexts = repo.quickReplyTexts,
                     showTopAppBar = repo.showTopAppBar,
                     topAppBarStyle = repo.topAppBarStyle,
@@ -71,6 +72,11 @@ class SettingsViewModel(
     fun setShowChannelOnHome(enabled: Boolean) {
         repo.showChannelOnHome = enabled
         _uiState.update { it.copy(showChannelOnHome = enabled) }
+    }
+
+    fun setEnableImeDrag(enabled: Boolean) {
+        repo.enableImeDrag = enabled
+        _uiState.update { it.copy(enableImeDrag = enabled) }
     }
 
     fun setDoubleTapPlusOne(enabled: Boolean) {

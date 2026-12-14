@@ -28,6 +28,8 @@ interface SettingsRepository {
     var showChatTopBarAvatar: Boolean
     /** 首页消息列表显示「频道」入口卡片（默认关闭）。 */
     var showChannelOnHome: Boolean
+    /** 允许在聊天页拖动列表/输入栏呼出或收起输入法（Telegram 式跟手拖动）。 */
+    var enableImeDrag: Boolean
     /** 通知快捷回复的常用语（换行分隔）。 */
     var quickReplyTexts: String
 

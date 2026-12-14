@@ -20,6 +20,8 @@
     <string name="settings_chat_top_bar_avatar_summary">在聊天名称左侧显示群/用户圆形头像</string>
     <string name="settings_show_channel_on_home">首页显示频道</string>
     <string name="settings_show_channel_on_home_summary">开启后消息页顶部显示「频道」入口卡片（默认关闭）</string>
+    <string name="settings_ime_drag">拖动呼出键盘</string>
+    <string name="settings_ime_drag_summary">开启后可在聊天页下拉或拖动输入栏手柄，跟手拉起/收起输入法</string>
     <string name="account_switch_unavailable">多账号切换仅在 TIM 中可用</string>
     <string name="account_switch_failed">切换账号失败</string>
 </resources>

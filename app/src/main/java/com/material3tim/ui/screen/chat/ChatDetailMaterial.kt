@@ -276,6 +276,7 @@ internal fun ChatDetailMaterial(
     chat: ChatItem,
     messages: List<ChatMessage>,
     showTopBarAvatar: Boolean = true,
+    allowImeDrag: Boolean = true,
     composer: ChatComposerState,
     onBack: () -> Unit,
     onOpenInfo: () -> Unit,
@@ -884,7 +885,7 @@ internal fun ChatDetailMaterial(
                                     imeDragController,
                                     imeVisible = { imeController.isImeVisibleNow() },
                                     canScrollForward = { canScrollForward },
-                                    enabled = { composer.panel == ChatPanel.None },
+                                    enabled = { allowImeDrag && composer.panel == ChatPanel.None },
                                 ),
                             // 底部留白 = 输入栏 + 导航栏（ChatComposerPanel 上报的就是这个量）：
                             // 消息能滚到输入栏下沿，再往下被压暗带渐隐遮掉。
@@ -972,6 +973,7 @@ internal fun ChatDetailMaterial(
                                     onAttachClick = { onTogglePanel(ChatPanel.Attach) },
                                     onInputFocused = onInputFocused,
                                     isGroup = chat.isGroup,
+                                    allowImeDrag = allowImeDrag,
                                     imeController = imeController,
                                     keyboardHeight = keyboardHeightState,
                                     inputFocusRequester = chatInputFocusRequester,
@@ -2762,6 +2764,7 @@ private fun SystemMessageMaterial(text: String) {
 private fun ChatInputBarMaterial(
     composer: ChatComposerState,
     imeDrag: ImeInsetDragController,
+    allowImeDrag: Boolean = true,
     /** 麦克风隐藏进度（0=展开，1=收起）：屏幕按「键盘位」（IME/面板/拖动）逐帧
      *  计算，麦克风收展与键盘升降硬同步——不是独立定时动画。 */
     micHideFraction: () -> Float = { 0f },
@@ -2832,7 +2835,7 @@ private fun ChatInputBarMaterial(
                 .weight(1f)
                 .imeDragGestures(
                     imeDrag,
-                    enabled = { composer.panel == ChatPanel.None },
+                    enabled = { allowImeDrag && composer.panel == ChatPanel.None },
                 )
                 // 多行每行增量 = 字体盒高（textStyle lineHeight=Unspecified 后 ≈18.75dp），见 textStyle 注释。
                 .height(56.dp + ((lineCount.coerceIn(1, 4) - 1) * 18.75).dp),

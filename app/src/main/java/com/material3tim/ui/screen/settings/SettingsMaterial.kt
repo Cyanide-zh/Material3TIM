@@ -26,6 +26,7 @@ import androidx.compose.material.icons.filled.AccountCircle
 import androidx.compose.material.icons.filled.Chat
 import androidx.compose.material.icons.filled.Face
 import androidx.compose.material.icons.filled.Forum
+import androidx.compose.material.icons.filled.SwipeVertical
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.TouchApp
@@ -162,6 +163,15 @@ fun SettingPagerMaterial(
                             summary = stringResource(id = R.string.settings_show_channel_on_home_summary),
                             checked = uiState.showChannelOnHome,
                             onCheckedChange = actions.onSetShowChannelOnHome,
+                        )
+                    },
+                    {
+                        SegmentedSwitchItem(
+                            icon = Icons.Filled.SwipeVertical,
+                            title = stringResource(id = R.string.settings_ime_drag),
+                            summary = stringResource(id = R.string.settings_ime_drag_summary),
+                            checked = uiState.enableImeDrag,
+                            onCheckedChange = actions.onSetEnableImeDrag,
                         )
                     },
                     {

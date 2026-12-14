@@ -27,6 +27,7 @@ fun SettingPager(navigator: Navigator) {
         onSetDoubleTapPlusOne = { enabled -> viewModel.setDoubleTapPlusOne(enabled) },
         onSetShowChatTopBarAvatar = { enabled -> viewModel.setShowChatTopBarAvatar(enabled) },
         onSetShowChannelOnHome = { enabled -> viewModel.setShowChannelOnHome(enabled) },
+        onSetEnableImeDrag = { enabled -> viewModel.setEnableImeDrag(enabled) },
         onSaveQuickReply = { texts, faceIds ->
             viewModel.saveQuickReply(texts, faceIds)
         },
