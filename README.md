@@ -2,7 +2,7 @@
 
 用自写的 Jetpack Compose 界面完整替换 **TIM（QQ NT 架构）** 官方 UI 的 Xposed 模块。同一个 APK 同时是**独立 App**（可直接安装预览 UI）和 **LSPosed 模块**（在 TIM 进程内接管界面），分阶段开发中。
 
-> **当前状态（v0.2.0 / versionCode 2）**
+> **当前状态（v0.3.0 / versionCode 3）**
 >
 > - **第 1 步 ✅**：独立 Compose UI APK —— 全部页面 UI 已完成（示例数据）。
 > - **第 2 步 ✅**：同一个 APK 作为 LSPosed 模块在 TIM 进程内接管界面（测试机 + TIM 4.1.0.4050 真机验证通过）。
@@ -31,9 +31,9 @@
 | 2 | 制作成 Xposed 模块，替换 TIM 的 UI | ✅ 已完成（真机验证通过） |
 | 3 | 保证自写 UI 能正常调用 TIM 的功能 | 🔄 进行中（真实数据大部分打通，v0.5.77 实时推送、v0.5.78 转发与 +1、v0.5.79 打开聊天闪帧修复、v0.5.80 多选点击修复、v0.5.81 系统栏沉浸修复、v0.5.82 收藏表情页、v0.5.83 收藏表情倒序、v0.5.84 收藏表情发送、v0.5.85 会话置顶/免打扰/查找聊天记录、v0.5.86 消息页加号菜单、v0.5.87 创建群聊/加好友群/扫一扫、v0.5.88 建群成员与陌生人搜索修复、v0.5.89 昵称搜群/手机号搜索已接入；v0.2.0 完成 DataLine、事件标签/跳转、更多消息类型、超级表情/小黄脸、群文件搜索与文件夹页面化、Launcher3 悬浮底栏、聊天顶栏头像等；语音/文件/红包已接入，通知栏消息/已读回执等未完成） |
 
-## 未发布 — 2026-12（0.2.x 开发中）
+## v0.3.0 — 2026-12-15
 
-版本号仍为 0.2.0 / versionCode 2，以下为下一版本的功能与修复。
+版本号 0.3.0 / versionCode 3，以下为本版本功能与修复。
 
 ### 消息与发送
 - **多选转发**：多选消息后的「转发」改为弹出「逐条转发 / 合并转发」；合并转发把选中消息作为一张聊天记录卡片发送到目标会话。
@@ -71,6 +71,13 @@
 - **离线推送**：接入 MiPush 点击跳转、`:MSF` 待机通知替换与划掉任务后的阶梯唤醒（依赖 TIM/小米推送内部实现，ROM 相关，失败自动回退原生路径）。
 - **机器人 Markdown**：bot 消息按 Markdown 块级渲染（标题/列表/代码块/引用/图片/内联命令按钮）。
 - **聊天输入区重构**：输入栏/回复条/表情附件面板统一「键盘位」占位，面板↔键盘切换不跳变；支持输入栏拖动唤起/收起键盘、面板预见性返回跟手收缩。
+- **多账号切换**：长按底栏「我的」打开账号菜单（M3E 复用 Expressive 菜单 / Miuix 用 Glass 菜单），显示当前账号；切号后清会话、联系人、聊天预览、图片与频道 WebView 鉴权缓存，重建宿主页面。
+- **机器人内联键盘**：bot 消息 Markdown 内联命令按钮 + 机器人标记，支持点击回调、busy 禁用与失败提示；M3E/Miuix 各自按钮样式。
+- **输入区细节**：待发送图片预览移到输入框上方（有引用时在引用条上方）并接入与引用条一致的进出动画；左滑引用阈值从 max(112dp, 行宽35%) 降到 max(64dp, 行宽22%)；设置新增「拖动呼出键盘」开关（默认开）。
+- **+1 布局与动画**：开启 +1 时气泡最大宽度按实际剩余宽度动态计算（上限 284dp - 34dp 槽位），头像固定尺寸，+1 不再被压成竖条，气泡不再挤出屏幕。
+- **频道与账号身份**：Cookie 改 host-only 注入；进入频道先清 WebView Cookie/localStorage 再注入当前账号；切号后按当前 uin 过滤旧 Cookie 并优先 TicketManager/pskey，新增兜底页与顶栏「用 TIM 内置浏览器打开」。
+- **头像加载**：缺失路径改短时 miss 防抖、文件出现后有限重试、群头像补 `forceDownloadGroupAvatar`、图片缓存 key 带 mtime+size，切号清 `LocalImageCache`。
+- **调试日志收口**：`probe:`、`pic missing`、`reply element` 等逐消息诊断日志改为仅 debug 构建输出，release 保留 `perf:`/`manage:` 等汇总日志。
 
 ### 已知未完成
 - 语音发送依赖 TIM 原生录音器，无本地乐观气泡；离线消息同步失败时仍可能需手动下拉刷新；
@@ -977,14 +984,14 @@ mqq.app.MobileQQ.sMobileQQ.peekAppRuntime()
 ## 安装
 
 ```bash
-# 构建产物（当前 versionName 0.1.0 / versionCode 1）
+# 构建产物（当前 versionName 0.3.0 / versionCode 3）
 adb install -r app/build/outputs/apk/release/app-release.apk
 adb -s <DEVICE_SERIAL> install -r app/build/outputs/apk/release/app-release.apk   # 指定设备时
 ```
 
 - 包名 `io.github.linx3141.material3tim`；Debug 包带 `.debug` 后缀（applicationId 与 versionName 均带 debug 后缀），可与 Release 共存。
 - minSdk 26 / targetSdk 37；需要 Android 14+ 设备做宿主测试（LSPosed 环境）。
-- 分发给他人时建议把产物重命名为 `Material3Tim-v0.1.0.apk`；根目录 APK 与构建产物不入库（`.gitignore` 已忽略 `*.apk` / `*.aab`），Release 通过 GitHub Releases 分发。
+- 分发给他人时建议把产物重命名为 `Material3Tim-v0.3.0.apk`；根目录 APK 与构建产物不入库（`.gitignore` 已忽略 `*.apk` / `*.aab`），Release 通过 GitHub Releases 分发。
 - 历史版本与提交记录见 git tag（`v0.5.76` 起）；不在仓库内保存截图/聊天数据。
 
 **启用方法（LSPosed）**：安装 APK → LSPosed 管理器里启用「Material3 TIM」模块（作用域 `com.tencent.tim`）→ 强制停止 TIM 再打开。停用模块即可恢复 TIM 原界面。
@@ -997,7 +1004,7 @@ adb -s <DEVICE_SERIAL> install -r app/build/outputs/apk/release/app-release.apk 
 - [material-kolor](https://github.com/jordond/materialkolor) **6.1.0**（`material-kolor-core` + `material-kolor-material3`；对齐 material-color-utilities 6.1.0）
 - miuix-nav（类型安全导航 + 转场）、libxposed API 102（`compileOnly`，运行时由 LSPosed 注入）
 - minSdk 26 / targetSdk 37 / compileSdk 37.2（build-tools 37.0.0）
-- 当前版本 **v0.1.0 / versionCode 1**（首个公开版本；后续非用户要求不自动 bump）
+- 当前版本 **v0.3.0 / versionCode 3**（后续非用户要求不自动 bump）
 
 ## 目录结构（主要部分）
 

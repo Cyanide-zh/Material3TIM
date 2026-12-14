@@ -63,7 +63,7 @@ adb -s <DEVICE_SERIAL> shell am force-stop com.tencent.tim
 adb -s <DEVICE_SERIAL> shell am start -n com.tencent.tim/com.tencent.mobileqq.activity.SplashActivity
 ```
 
-- **版本号**：`app/build.gradle.kts` 中 `versionName` + `versionCode`（当前 **0.2.0 / 2**；0.1.0 为首个公开版本）；**只有用户明确要求发版时才递增，日常修复不要 bump 版本号**。
+- **版本号**：`app/build.gradle.kts` 中 `versionName` + `versionCode`（当前 **0.3.0 / 3**；0.1.0 为首个公开版本）；**只有用户明确要求发版时才递增，日常修复不要 bump 版本号**。
 - **Git**：按你的本地 Git 配置提交（如需签名可用 `git commit -S`）；
   发布时 `git tag -a vX.Y.Z -m "..."`。
 - **安装策略（用户已授权）**：构建成功后默认 **安装 + 强制停止 TIM + 重新打开**，不必每次询问；
