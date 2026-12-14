@@ -90,6 +90,7 @@ import com.material3tim.ui.LocalUiMode
 import com.material3tim.ui.UiMode
 import com.material3tim.data.source.AppDataSources
 import com.material3tim.ui.component.LocalImageCache
+import com.material3tim.ui.screen.profile.clearChannelWebAuthState
 import com.material3tim.ui.component.bottombar.BottomBar
 import top.yukonga.miuix.kmp.theme.MiuixTheme as MiuixThemeColors
 import com.material3tim.ui.component.material.OffsetAnchoredExpressiveMenu
@@ -290,6 +291,8 @@ fun MainScreen(
             LiveContacts.update(null)
             ChatMessagePreviewCache.clear()
             LocalImageCache.clear()
+            // 频道 WebView 的 Cookie/localStorage 必须清掉，否则切号后仍用旧账号身份。
+            clearChannelWebAuthState()
             withContext(Dispatchers.IO) {
                 runCatching { accountSource?.resetAfterAccountSwitch() }
             }

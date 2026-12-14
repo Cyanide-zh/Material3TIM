@@ -29,6 +29,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.res.stringResource
 import com.material3tim.R
 import com.material3tim.data.source.AppDataSources
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
@@ -74,8 +76,8 @@ private val cookieAttributeNames = setOf(
 /**
  * 把 TBS / TIM 返回的 Cookie 请求头写入系统 WebView。
  * - 只把 name=value 作为独立 cookie，跳过 Path/Domain/Expires 等属性；
- * - 统一补 `Domain=.qq.com; Path=/`：频道页会在 pd.qq.com / qun.qq.com 等子域间跳转，
- *   只按 pd.qq.com host-only 设置会丢登录态。
+ * - 按 CHANNELS_URL host-only 写入（与最初可用版本一致）。加 `Domain=.qq.com` 反而会让
+ *   WebView 的 CookieManager 与 H5 读取/覆盖出现兼容问题，导致带登录态也被判未登录。
  */
 private fun applyCookieHeaderToSystemWebView(header: String) {
     header.split(';').forEach { part ->
@@ -83,11 +85,41 @@ private fun applyCookieHeaderToSystemWebView(header: String) {
         if (trimmed.isEmpty() || !trimmed.contains('=')) return@forEach
         val name = trimmed.substringBefore('=').trim().lowercase()
         if (name in cookieAttributeNames) return@forEach
-        CookieManager.getInstance().setCookie(
-            "https://pd.qq.com/",
-            "$trimmed; Domain=.qq.com; Path=/",
-        )
+        CookieManager.getInstance().setCookie(CHANNELS_URL, trimmed)
     }
+}
+
+/** 清掉系统 WebView 里可能残留的旧账号 Cookie/本地存储（换账号或重新进入频道时）。 */
+internal fun clearChannelWebAuthState() {
+    runCatching {
+        val cm = CookieManager.getInstance()
+        cm.removeAllCookies(null)
+        cm.flush()
+    }
+    runCatching { android.webkit.WebStorage.getInstance().deleteAllData() }
+}
+
+private suspend fun clearChannelWebAuthStateAwait() {
+    kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) {
+        kotlinx.coroutines.suspendCancellableCoroutine<Unit> { cont ->
+            var resumed = false
+            fun finish() {
+                if (!resumed) {
+                    resumed = true
+                    cont.resumeWith(Result.success(Unit))
+                }
+            }
+            runCatching {
+                CookieManager.getInstance().removeAllCookies { finish() }
+            }.onFailure { finish() }
+            // 回调异常/不回调时兜底，不让页面一直卡在加载。
+            kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.Main).launch {
+                kotlinx.coroutines.delay(400L)
+                finish()
+            }
+        }
+    }
+    runCatching { android.webkit.WebStorage.getInstance().deleteAllData() }
 }
 
 /**
@@ -127,6 +159,9 @@ internal fun ChannelWebContent(
             return@LaunchedEffect
         }
         authFailed = false
+        // 先清掉旧账号/上次残留的 WebView Cookie 和 localStorage，再注入当前账号 Cookie，
+        // 避免换账号后频道仍拿旧身份、或旧 cookie 与新 cookie 重名混用。
+        clearChannelWebAuthStateAwait()
         CookieManager.getInstance().setAcceptCookie(true)
         applyCookieHeaderToSystemWebView(cookie!!)
         CookieManager.getInstance().flush()

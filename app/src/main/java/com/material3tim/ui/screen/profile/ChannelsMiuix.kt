@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.systemBars
 import androidx.compose.runtime.Composable
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.OpenInBrowser
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -24,6 +25,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import com.material3tim.R
+import com.material3tim.data.source.AppDataSources
 import com.material3tim.ui.component.miuix.glass.LocalPageBackdrop
 import com.material3tim.ui.component.miuix.glass.rememberPageBackdrop
 import com.material3tim.ui.component.miuix.hyper.HyperTopAppBar
@@ -53,6 +55,19 @@ internal fun ChannelsMiuix(
                     scrollBehavior = scrollBehavior,
                     navigationIcon = {
                         if (onBack != null) HyperBackIcon(onClick = onBackAction)
+                    },
+                    actions = {
+                        HyperTopBarGlassButton(
+                            onClick = {
+                                AppDataSources.messageSource?.openInTimBrowser(CHANNELS_URL)
+                            },
+                        ) {
+                            Icon(
+                                imageVector = Icons.Filled.OpenInBrowser,
+                                contentDescription = stringResource(R.string.channel_open_in_tim_browser),
+                                tint = colorScheme.onSurface,
+                            )
+                        }
                     },
                 )
             },

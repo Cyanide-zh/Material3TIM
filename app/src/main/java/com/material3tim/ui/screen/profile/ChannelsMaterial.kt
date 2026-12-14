@@ -6,7 +6,11 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.OpenInBrowser
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
@@ -17,6 +21,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.material3tim.R
+import com.material3tim.data.source.AppDataSources
 import com.material3tim.ui.component.material.TopBarBackButton
 import com.material3tim.ui.component.material.expressiveTopAppBarColors
 
@@ -37,6 +42,19 @@ internal fun ChannelsMaterial(
                 title = { Text(stringResource(R.string.profile_channels)) },
                 navigationIcon = {
                     if (onBack != null) TopBarBackButton(onClick = onBackAction)
+                },
+                actions = {
+                    // Cookie 登录态异常时，用户可随时切到 TIM 内置浏览器（原生 TBS 登录态）。
+                    IconButton(
+                        onClick = {
+                            AppDataSources.messageSource?.openInTimBrowser(CHANNELS_URL)
+                        },
+                    ) {
+                        Icon(
+                            imageVector = Icons.Filled.OpenInBrowser,
+                            contentDescription = stringResource(R.string.channel_open_in_tim_browser),
+                        )
+                    }
                 },
                 colors = expressiveTopAppBarColors(),
                 windowInsets = WindowInsets.safeDrawing.only(

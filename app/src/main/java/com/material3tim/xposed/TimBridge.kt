@@ -1046,7 +1046,38 @@ internal object TimBridge {
         buddyReqTimeByUid.clear()
         processedFriendRequests.clear()
         suspiciousFetchedOnce = false
+        channelForceFreshAuth = true
         Log.i(TAG, "accounts: session caches reset after switch")
+    }
+
+    /** 换账号后强制下一次频道 Cookie 重新按当前账号取，跳过 TBS/CookieMonster 里可能残留的旧账号 Cookie。 */
+    @Volatile private var channelForceFreshAuth = false
+    @Volatile private var channelLastAuthUin = ""
+
+    private fun currentChannelUin(): String {
+        val runtimeUin = runCatching {
+            val runtime = appRuntime() ?: return@runCatching ""
+            (runtime.javaClass.getMethod("getCurrentAccountUin").invoke(runtime) as? String).orEmpty()
+        }.getOrDefault("")
+        return runtimeUin.ifBlank { myUin.orEmpty() }
+    }
+
+    private fun channelCookieUin(cookie: String?): String? {
+        if (cookie.isNullOrBlank()) return null
+        return Regex("(?:^|;)\\s*(?:p_)?uin=o?(\\d+)", RegexOption.IGNORE_CASE)
+            .find(cookie)?.groupValues?.getOrNull(1)
+    }
+
+    private fun channelCookieBelongsTo(cookie: String?, currentUin: String): Boolean {
+        if (cookie.isNullOrBlank()) return false
+        if (currentUin.isBlank()) return true
+        val cookieUin = channelCookieUin(cookie) ?: return true
+        return cookieUin == currentUin
+    }
+
+    private fun channelCookieWithCurrentUin(cookie: String, currentUin: String): String {
+        if (currentUin.isBlank() || channelCookieUin(cookie) != null) return cookie
+        return "uin=o$currentUin; p_uin=o$currentUin; $cookie"
     }
 
     fun channelWebCookie(url: String): String? {
@@ -1056,6 +1087,10 @@ internal object TimBridge {
             !cookie.isNullOrBlank() &&
                 (cookie.contains("skey=") || cookie.contains("p_skey="))
         return try {
+            // 切号后 ensureServices 会把 myUin/myUid 更新为新账号；resolveMannounceAuth 依赖它。
+            runCatching { ensureServices() }
+            val currentUin = currentChannelUin()
+
             val direct = runCatching {
                 val clz = Class.forName(
                     "com.tencent.mobileqq.webview.swift.component.SwiftBrowserCookieMonster",
@@ -1064,35 +1099,82 @@ internal object TimBridge {
                 )
                 clz.getMethod("r", String::class.java).invoke(null, url) as? String
             }.getOrNull()
-            Log.i(TAG, "channelWeb: cookie(url=$url) len=${direct?.length ?: 0} auth=${hasAuth(direct)}")
-            if (hasAuth(direct)) return direct
-
-            // 兜底 1：TBS CookieManager（与内置浏览器同一存储）。
             val tbsCookie = runCatching {
                 val mgrClz = Class.forName("com.tencent.smtt.sdk.CookieManager", false, cl)
                 val mgr = mgrClz.getMethod("getInstance").invoke(null)
                 mgr.javaClass.getMethod("getCookie", String::class.java)
                     .invoke(mgr, url) as? String
             }.getOrNull()
-            Log.i(TAG, "channelWeb: tbs cookie len=${tbsCookie?.length ?: 0} auth=${hasAuth(tbsCookie)}")
-            if (hasAuth(tbsCookie)) return tbsCookie
+            val switched = channelForceFreshAuth ||
+                (currentUin.isNotBlank() && channelLastAuthUin.isNotBlank() && currentUin != channelLastAuthUin)
 
-            // 兜底 2：TBS / CookieMonster 都没有登录态时（常见于用户从未打开过 TIM 内置浏览器，
-            // TBS Cookie 存储为空），从 TicketManager / pskey 服务直接组装 qq.com 域 Cookie。
-            // 这与群公告 H5 的鉴权候选同一套来源，能覆盖内置 WebView 冷启动场景。
-            val authCandidates = runCatching { resolveMannounceAuth() }.getOrDefault(emptyList())
-            val authCookie = authCandidates
-                .map { it.first }
+            fun pickAuth(candidates: List<String>, onlyCurrentUin: Boolean): String? {
+                val auth = candidates.filter { hasAuth(it) }
+                val scoped = if (onlyCurrentUin && currentUin.isNotBlank()) {
+                    auth.filter { channelCookieUin(it) == currentUin }
+                } else {
+                    auth.filter { channelCookieBelongsTo(it, currentUin) }
+                }
                 // 频道 H5 取 p_skey 的优先级高于 skey；只有 skey 的候选作为次选。
-                .firstOrNull { it.contains("p_skey=") }
-                ?: authCandidates.map { it.first }.firstOrNull(::hasAuth)
-                ?: authCandidates.firstOrNull()?.first
+                return scoped.firstOrNull { it.contains("p_skey=") } ?: scoped.firstOrNull()
+            }
+
+            fun accept(cookie: String, source: String): String {
+                channelLastAuthUin = currentUin
+                channelForceFreshAuth = false
+                Log.i(
+                    TAG,
+                    "channelWeb: $source len=${cookie.length} auth=${hasAuth(cookie)} " +
+                        "cookieUin=${channelCookieUin(cookie)?.takeLast(4)} cur=${currentUin.takeLast(4)}",
+                )
+                return channelCookieWithCurrentUin(cookie, currentUin)
+            }
+
+            Log.i(
+                TAG,
+                "channelWeb: cookie(url=$url) cur=${currentUin.takeLast(4)} switched=$switched " +
+                    "direct=${direct?.length ?: 0}/${hasAuth(direct)} tbs=${tbsCookie?.length ?: 0}/${hasAuth(tbsCookie)}",
+            )
+
+            // 切号后先走当前账号的 TicketManager/pskey 候选（必须 uin 与当前账号一致），
+            // 避免 SwiftBrowserCookieMonster/TBS 返回旧账号 Cookie 导致频道仍是旧身份/未登录。
+            if (switched && currentUin.isNotBlank()) {
+                val freshCandidates = runCatching { resolveMannounceAuth() }
+                    .getOrDefault(emptyList())
+                    .map { it.first }
+                val fresh = pickAuth(freshCandidates, onlyCurrentUin = true)
+                if (fresh != null) return accept(fresh, "fresh")
+                Log.w(
+                    TAG,
+                    "channelWeb: fresh candidate not found (candidates=${freshCandidates.size}), " +
+                        "fallback to uin-matched direct/tbs",
+                )
+            }
+
+            if (direct != null && hasAuth(direct) && channelCookieBelongsTo(direct, currentUin)) {
+                return accept(direct, "direct")
+            }
+            if (tbsCookie != null && hasAuth(tbsCookie) && channelCookieBelongsTo(tbsCookie, currentUin)) {
+                return accept(tbsCookie, "tbs")
+            }
+
+            // 兜底：TBS / CookieMonster 都没有当前账号登录态时，从 TicketManager / pskey 组装。
+            val authCandidates = runCatching { resolveMannounceAuth() }
+                .getOrDefault(emptyList())
+                .map { it.first }
+            val authCookie = pickAuth(authCandidates, onlyCurrentUin = false)
             Log.i(
                 TAG,
                 "channelWeb: fallback authCandidates=${authCandidates.size} " +
-                    "len=${authCookie?.length ?: 0} auth=${hasAuth(authCookie)}",
+                    "auth=${hasAuth(authCookie)}",
             )
-            direct?.takeIf { it.isNotBlank() } ?: tbsCookie?.takeIf { it.isNotBlank() } ?: authCookie
+            if (authCookie != null) return accept(authCookie, "authCandidates")
+
+            // 最后才接受非 skey 的原始 cookie（老版本可用场景）；必须属于当前账号。
+            val raw = direct?.takeIf { it.isNotBlank() && channelCookieBelongsTo(it, currentUin) }
+                ?: tbsCookie?.takeIf { it.isNotBlank() && channelCookieBelongsTo(it, currentUin) }
+            if (raw != null) return accept(raw, "raw")
+            null
         } catch (t: Throwable) {
             Log.w(TAG, "channelWeb: cookie failed ${t.javaClass.simpleName} ${t.message}")
             null
