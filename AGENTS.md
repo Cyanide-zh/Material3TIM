@@ -15,7 +15,7 @@
   - 两者共享 Screen/ViewModel/数据层，只在视觉与弹层组件上分开。
 - **技术栈**：Kotlin 2.5.0 / AGP 9.5.x / Gradle 9.9.x（JDK 21）、Compose BOM 2026.12.00（Compose 1.13.1）、Miuix 0.9.5-rc06、minSdk 26。
 - **功能范围（已完成）**：消息列表/聊天详情、群文件（搜索/文件夹独立页面）、群管理（踢人/管理员/禁言/退群/解散/群名/群昵称/群简介/发布公告）、系统通知（免打扰过滤/点击跳转）、全局搜索（分类分组）、用户资料页、群成员、群公告、语音（播放/系统录音机录制发送/听筒扬声器切换）、图片（原图/长图/动图）、贴纸与收藏表情、超级表情/QQ 小黄脸、群助手（转发进入列表）、新的朋友（含过滤通知）、好友管理（删好友/备注）、ARK 卡片（聊天记录/群公告点击）、M3E 弹窗（Expressive + 预测性返回）、首页会话分组、通知角标/未读跳转、下拉刷新、滑动引用、会话事件标签与聊天页事件跳转、DataLine 设备会话、双击加一、聊天顶栏头像、原生 TIM 页面入口、支持开发页、M3E 专属 Launcher3 悬浮底栏等。
-- **已知限制/待办**：真 MarketFace 贴纸发送部分场景、APNG/魔法表情发送、TIM 原生输入法状态下的一些宿主兼容问题、部分二级页仍示例数据（我的收藏/我的文件/钱包/服务/标签/公众号/表情包）、附件面板剩余项、编辑资料写回、长按菜单「截图」、宽屏 Sidebar Style、Miuix 固定头页面（搜索/群文件面包屑）的玻璃顶栏穿内容效果、通话页暂用 TIM 原生 UI、通知栏消息与已读回执未接（已读回执不做）。Miuix Glass/Voice/File/红包等已完成。详细变更记录见 README 与 git tag。
+- **已知限制/待办**：真 MarketFace 贴纸发送部分场景、APNG/魔法表情发送、TIM 原生输入法状态下的一些宿主兼容问题、部分二级页仍示例数据（我的收藏/我的文件/钱包/服务/标签/公众号/表情包）、附件面板剩余项、编辑资料写回、长按菜单「截图」、宽屏 Sidebar Style、Miuix 固定头页面（搜索/群文件面包屑）的玻璃顶栏穿内容效果、通话页暂用 TIM 原生 UI、通知栏消息与已读回执未接（已读回执不做）、**TimBridge（约 25.7k 行 / 804 函数）渐进拆分**（先抽反射/日志/Cookie 解析等无状态工具，再按头像/多账号/通知/机器人/频道抽有状态组件，保留 façade，禁止无测试一次大重构；拆一块编译 + 真机回归一块）。Miuix Glass/Voice/File/红包等已完成。详细变更记录见 README 与 git tag。
 
 ## 2. 架构分层
 
@@ -289,7 +289,7 @@ adb -s <DEVICE_SERIAL> shell am start -n com.tencent.tim/com.tencent.mobileqq.ac
 - 引用跳转后「回到最底部」优先返回跳转起点消息，返回一次后恢复普通语义。
 
 ### 图片 + 文字复合消息（2026-12）
-- 相册/拍照选图先 `composer.addPendingImages(...)` 暂存，不立即发送；输入框下方 `ChatPendingImageStrip` 显示 64dp 正方形预览，可逐张移除；
+- 相册/拍照选图先 `composer.addPendingImages(...)` 暂存，不立即发送；`ChatPendingImageStrip` 显示在输入框上方（有引用时在引用条上方），64dp 正方形预览，可逐张移除；进出动画沿用引用条同款（M3E `motionScheme` / Miuix `folmeSpring`）；
 - 发送时输入为空 → 仅图片；有文字 → 一个 MsgRecord 内 `TextElement + PicElement*`（bridge `sendImagesWithText`），乐观消息用 `ChatMessage.parts` 渲染；
 - 多图消息的图片路径/原图缓存必须按 **elementId** 区分；按 msgId 的单值缓存只能用于单图，否则所有图会显示/打开同一张；
 - 视频仍即时发送，不进入待发送预览条。
@@ -297,6 +297,7 @@ adb -s <DEVICE_SERIAL> shell am start -n com.tencent.tim/com.tencent.mobileqq.ac
 ### 频道（2026-12）
 - TIM 没有 GPS 频道页实现（`qqguildsdk/api/impl` 缺失、未启动 gpro session），不能复用 QQ 原生频道页；项目用自有 Compose 外壳 + 内嵌 `pd.qq.com` WebView；
 - WebView 需注入 TIM 内置浏览器（TBS）Cookie，并给 UA 追加 ` QQ/8.9.85` 才会返回客户端频道页；H5 内部历史由返回键先回退，再退出页面。
+- 系统 WebView Cookie 按 `CHANNELS_URL` host-only 注入（不要加 `Domain=.qq.com`，会导致带登录态也被 H5 判未登录）；进入频道前清 Cookie/localStorage 再注入当前账号 Cookie；换账号时清 WebView 鉴权状态，且 `channelWebCookie` 按当前 uin 过滤 direct/TBS Cookie，切号后优先用当前账号 TicketManager/pskey 候选；拿不到鉴权时走兜底页或顶栏「用 TIM 内置浏览器打开」。
 
 ## 7.2 Miuix 下拉刷新 / 面板 / 浮动按钮约定（2026-12 起）
 
@@ -326,7 +327,7 @@ adb -s <DEVICE_SERIAL> shell am start -n com.tencent.tim/com.tencent.mobileqq.ac
   - 面板的预见性返回走 `panelBackProgress` 驱动槽高收缩；输入栏上拉/列表到底下拉拖动 IME 走 `ImeInsetDragController`。
   - 输入框仍使用 `ChatComposerState.textValue`（TextFieldValue）维护光标，@ 插入按光标位置；
     新增输入栏行为不要直接写 `composer.text = ...`。
-  - 待发送图片预览条 `ChatPendingImageStrip` 在 `ChatComposerPanel.inputBar` 内；发送按钮在有文字**或**有待发送图片时显示。
+  - 待发送图片预览条 `ChatPendingImageStrip` 在 `ChatComposerPanel.pendingImages` 槽位（引用条上方）；发送按钮在有文字**或**有待发送图片时显示。
 
 ## 8. 提交纪律
 
