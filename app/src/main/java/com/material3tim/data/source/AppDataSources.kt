@@ -346,6 +346,9 @@ interface MessageSource {
     /** 打开 ARK 卡片（TIM JumpActivity / JumpAction 分发；http(s) 兜底 ACTION_VIEW）；已拉起返回 true。 */
     fun openArkUrl(url: String): Boolean = false
 
+    /** 用 TIM 内置 TBS 浏览器打开 URL（共享原生登录态，频道兜底用）；已拉起返回 true。 */
+    fun openInTimBrowser(url: String): Boolean = false
+
     /** 触发文件下载（非阻塞，仅发内核 richmedia 请求）；返回是否已发出。 */
     fun startFileDownload(chatId: String, msgId: Long, elementId: Long): Boolean = false
 

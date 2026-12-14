@@ -10,12 +10,25 @@ import android.webkit.WebView
 import android.webkit.WebViewClient
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.res.stringResource
+import com.material3tim.R
+import com.material3tim.data.source.AppDataSources
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
@@ -91,22 +104,32 @@ internal fun ChannelWebContent(
     val appContext = LocalContext.current.applicationContext
     var progress by remember { mutableFloatStateOf(0f) }
     var webViewReady by remember { mutableStateOf(false) }
-    LaunchedEffect(webViewReady) {
+    var authFailed by remember { mutableStateOf(false) }
+    var retryToken by remember { mutableIntStateOf(0) }
+    LaunchedEffect(webViewReady, retryToken) {
         if (!webViewReady) return@LaunchedEffect
         // 系统 WebView 与 TIM 内置浏览器（TBS/X5）Cookie 存储隔离：先注入 TIM 登录 Cookie 再加载。
         val cookie = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-            runCatching { com.material3tim.data.source.AppDataSources.messageSource?.channelWebCookie(CHANNELS_URL) }
+            runCatching { AppDataSources.messageSource?.channelWebCookie(CHANNELS_URL) }
                 .getOrNull()
         }
+        val hasAuth = !cookie.isNullOrBlank() &&
+            (cookie.contains("skey=") || cookie.contains("p_skey="))
         android.util.Log.i(
             "Material3Tim",
-            "channelWeb: inject cookie len=${cookie?.length ?: 0} hasSkey=${cookie?.contains("skey=") == true}",
+            "channelWeb: inject cookie len=${cookie?.length ?: 0} hasAuth=$hasAuth",
         )
-        CookieManager.getInstance().setAcceptCookie(true)
-        if (!cookie.isNullOrBlank()) {
-            applyCookieHeaderToSystemWebView(cookie)
-            CookieManager.getInstance().flush()
+        if (!hasAuth) {
+            // 没有登录态时不要让 H5 以未登录状态加载出「暂无新动态/登录状态已失效」；
+            // 直接引导到 TIM 内置浏览器（QAuxiliary 同款，原生 TBS 登录态）。
+            authFailed = true
+            progress = 1f
+            return@LaunchedEffect
         }
+        authFailed = false
+        CookieManager.getInstance().setAcceptCookie(true)
+        applyCookieHeaderToSystemWebView(cookie!!)
+        CookieManager.getInstance().flush()
         controller.webView?.loadUrl(CHANNELS_URL)
     }
     DisposableEffect(controller) {
@@ -181,6 +204,41 @@ internal fun ChannelWebContent(
                     progress = { progress },
                     modifier = Modifier.fillMaxWidth(),
                 )
+            }
+        }
+        if (authFailed) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(MaterialTheme.colorScheme.surfaceContainer),
+                contentAlignment = Alignment.Center,
+            ) {
+                Column(
+                    modifier = Modifier.padding(24.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
+                    Text(
+                        text = stringResource(R.string.channel_login_unavailable),
+                        style = MaterialTheme.typography.bodyLarge,
+                        color = MaterialTheme.colorScheme.onSurface,
+                    )
+                    Spacer(Modifier.height(12.dp))
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        FilledTonalButton(
+                            onClick = {
+                                AppDataSources.messageSource?.openInTimBrowser(CHANNELS_URL)
+                            },
+                        ) {
+                            Text(stringResource(R.string.channel_open_in_tim_browser))
+                        }
+                        TextButton(onClick = { retryToken += 1 }) {
+                            Text(stringResource(R.string.channel_retry))
+                        }
+                    }
+                }
             }
         }
     }

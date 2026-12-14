@@ -89,6 +89,7 @@ import com.material3tim.data.repository.LiveProfile
 import com.material3tim.ui.LocalUiMode
 import com.material3tim.ui.UiMode
 import com.material3tim.data.source.AppDataSources
+import com.material3tim.ui.component.LocalImageCache
 import com.material3tim.ui.component.bottombar.BottomBar
 import top.yukonga.miuix.kmp.theme.MiuixTheme as MiuixThemeColors
 import com.material3tim.ui.component.material.OffsetAnchoredExpressiveMenu
@@ -288,6 +289,7 @@ fun MainScreen(
             LiveChats.update(null)
             LiveContacts.update(null)
             ChatMessagePreviewCache.clear()
+            LocalImageCache.clear()
             withContext(Dispatchers.IO) {
                 runCatching { accountSource?.resetAfterAccountSwitch() }
             }

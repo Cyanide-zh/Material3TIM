@@ -27,7 +27,13 @@ object LocalImageCache {
      */
     private const val MAX_BYTES = 32L * 1024 * 1024
 
-    private fun key(path: String, maxDimension: Int): String = "$path@$maxDimension"
+    private fun key(path: String, maxDimension: Int): String {
+        // 文件可能被 TIM 覆盖写入（头像更新/换账号复用同一路径）：key 带上 mtime+size，
+        // 文件变化后自动 miss 并重新解码，避免一直用旧 bitmap。
+        val file = java.io.File(path)
+        val stamp = if (file.isFile) "${file.lastModified()}:${file.length()}" else "0:0"
+        return "$path@$maxDimension@$stamp"
+    }
 
     private fun bytesOf(bitmap: ImageBitmap): Long =
         bitmap.width.toLong() * bitmap.height.toLong() * 4L

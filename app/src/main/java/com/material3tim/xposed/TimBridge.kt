@@ -6,6 +6,7 @@ import android.content.Intent
 import android.util.Log
 import com.material3tim.AppEnvironment
 import com.material3tim.data.model.AccountEntry
+import com.material3tim.BuildConfig
 import com.material3tim.data.model.AddFriendGroup
 import com.material3tim.data.model.AddFriendSearchResult
 import com.material3tim.data.model.AddFriendSettingInfo
@@ -91,6 +92,8 @@ import java.util.concurrent.TimeUnit
 internal object TimBridge {
 
     private const val TAG = "Material3Tim"
+    /** 诊断探针日志（probe:/pic missing/reply element 等）只在 debug 构建打开，release 收口。 */
+    private val verboseDebugLogs: Boolean = BuildConfig.DEBUG
 
     /** 内核消息监听注册失败后的最小重试间隔：ensureServices 会被高频调用，避免刷日志/反复注册。 */
     private const val MSG_LISTENER_RETRY_MS = 10_000L
@@ -959,8 +962,15 @@ internal object TimBridge {
                     list.orEmpty().forEach { raw -> raw?.let { readSimpleAccount(it) }?.let(accounts::add) }
                 }
             }
-            val distinct = accounts.distinctBy { it.uin }
+            var distinct = accounts.distinctBy { it.uin }
                 .sortedWith(compareByDescending<AccountEntry> { it.isCurrent })
+            if (distinct.isEmpty() && current.isNotBlank()) {
+                // 账号缓存还没落盘时至少给出当前账号，避免菜单直接空白。
+                val currentName = runCatching { loadSelfProfile()?.name }
+                    .getOrNull()?.takeIf { it.isNotBlank() && it != current } ?: current
+                distinct = listOf(AccountEntry(name = currentName, uin = current, isCurrent = true))
+                Log.i(TAG, "accounts: cache empty, fallback current only uin=${current.take(4)}")
+            }
             Log.i(
                 TAG,
                 "accounts: list size=${distinct.size} current=${current.take(4)} " +
@@ -993,22 +1003,34 @@ internal object TimBridge {
         val callbackClass = runCatching {
             Class.forName("com.tencent.mobileqq.login.api.a", false, cl)
         }.getOrNull() ?: return false
+        val latch = java.util.concurrent.CountDownLatch(1)
+        val failed = java.util.concurrent.atomic.AtomicBoolean(false)
         val callback = java.lang.reflect.Proxy.newProxyInstance(cl, arrayOf(callbackClass)) { _, method, _ ->
+            when (method.name) {
+                // com.tencent.mobileqq.login.api.a: a()=成功 / b()=失败
+                "a" -> latch.countDown()
+                "b" -> { failed.set(true); latch.countDown() }
+            }
             Log.i(TAG, "accounts: switch callback ${method.name}")
             defaultValueFor(method.returnType)
         }
         return runCatching {
-            mainHandler.post {
+            val posted = mainHandler.post {
                 runCatching {
                     service.javaClass
                         .getMethod("switchAccount", String::class.java, callbackClass)
                         .invoke(service, uin, callback)
                         .also { Log.i(TAG, "accounts: switch requested uin=${uin.take(4)}") }
                 }.onFailure {
+                    failed.set(true)
+                    latch.countDown()
                     Log.w(TAG, "accounts: switch invoke failed ${it.javaClass.simpleName} ${it.message}")
                 }
             }
-            true
+            if (!posted) return@runCatching false
+            // 等回调确认失败；若 TIM 已开始切号/重启，回调可能来不及回来——超时按已发起处理。
+            val got = latch.await(1_500L, java.util.concurrent.TimeUnit.MILLISECONDS)
+            if (got) !failed.get() else true
         }.getOrElse { t ->
             Log.w(TAG, "accounts: switch failed ${t.javaClass.simpleName} ${t.message}")
             false
@@ -2910,6 +2932,37 @@ internal object TimBridge {
         }
     }
 
+    /** 主动触发内核下载缺失的群头像（IKernelAvatarService.forceDownloadGroupAvatar）。 */
+    private fun requestGroupAvatarDownload(groupCode: Long) {
+        if (groupCode == 0L) return
+        val key = "group:$groupCode"
+        if (!avatarDownloadRequested.add(key)) return
+        val service = nativeAvatarService ?: return
+        val size = avatarSizeSmall ?: return
+        val cl = hostClassLoader() ?: return
+        val callbackClass = runCatching {
+            Class.forName("com.tencent.qqnt.kernel.nativeinterface.IOperateCallback", false, cl)
+        }.getOrNull() ?: return
+        val callback = Proxy.newProxyInstance(cl, arrayOf(callbackClass)) { _, method, _ ->
+            if (method.name == "onResult") scheduleLiveChatsRefresh()
+            defaultValueFor(method.returnType)
+        }
+        mainHandler.post {
+            runCatching {
+                service.javaClass
+                    .getMethod(
+                        "forceDownloadGroupAvatar",
+                        Long::class.javaPrimitiveType,
+                        size.javaClass,
+                        callbackClass,
+                    )
+                    .invoke(service, groupCode, size, callback)
+            }.onFailure {
+                Log.w(TAG, "forceDownloadGroupAvatar failed: ${it.javaClass.simpleName} ${it.message}")
+            }
+        }
+    }
+
     /** 通过 ProfileService 把 uid 映射成 uin（legacy 头像缓存按 uin 索引）。 */
     private fun uinForUid(uid: String): Long {
         if (uid.isBlank()) return 0L
@@ -2983,30 +3036,29 @@ internal object TimBridge {
     }
 
     /** 头像解析：Kernel 头像服务 → TIM legacy 头像缓存（proavatar PNG）。 */
-    private fun chatAvatarPath(meta: ChatMeta, big: Boolean = false): String? =
+    private fun chatAvatarPath(meta: ChatMeta, big: Boolean = false): String? {
         if (meta.isGroup) {
-            groupAvatarPath(meta.groupCode, big)
+            val path = groupAvatarPath(meta.groupCode, big)
                 ?: legacyAvatarPath(4, meta.groupCode)
                 ?: legacyAvatarPath(113, meta.groupCode)
                 ?: legacyHashHeadPath(meta.groupCode, true)
                 ?: avatarPath(meta.peerUid, big)
-        } else {
-            avatarPath(meta.peerUid, big)
-                ?: kernelAvatarPathByUin(meta.peerUin)
-                ?: legacyAvatarPath(1, meta.peerUin)
-                ?: legacyAvatarPath(1, uinForUid(meta.peerUid))
-                ?: legacyHashHeadPath(
-                    if (meta.peerUin != 0L) meta.peerUin else uinForUid(meta.peerUid),
-                    false,
-                )
-                ?: run {
-                    requestAvatarDownload(meta.peerUid, meta.peerUin)
-                    null
-                }
-            // 无论最终路径来自哪一级，只要文件尚不可用都补一次下载请求；
-            // 下载完成回调会触发 LiveChats 去抖刷新，配合 ChatAvatar 的有限重试即可显示。
-            .also { if (!pathUsable(it)) requestAvatarDownload(meta.peerUid, meta.peerUin) }
+            if (!pathUsable(path)) requestGroupAvatarDownload(meta.groupCode)
+            return path
         }
+        val path = avatarPath(meta.peerUid, big)
+            ?: kernelAvatarPathByUin(meta.peerUin)
+            ?: legacyAvatarPath(1, meta.peerUin)
+            ?: legacyAvatarPath(1, uinForUid(meta.peerUid))
+            ?: legacyHashHeadPath(
+                if (meta.peerUin != 0L) meta.peerUin else uinForUid(meta.peerUid),
+                false,
+            )
+        // 无论最终路径来自哪一级，只要文件尚不可用都补一次下载请求；
+        // 下载完成回调会触发 LiveChats 去抖刷新，配合 ChatAvatar 的有限重试即可显示。
+        if (!pathUsable(path)) requestAvatarDownload(meta.peerUid, meta.peerUin)
+        return path
+    }
 
     private fun selfAvatarPath(big: Boolean = false): String? =
         selfAvatarPathCache ?: avatarPath(myUid, big)
@@ -4901,7 +4953,7 @@ internal object TimBridge {
                 val minSeq = mapped.mapNotNull { it.sortTime.takeIf { seq -> seq > 0L } }.minOrNull() ?: 0L
                 olderStates[chatId] = OlderState(nextSeq = minSeq)
             }
-            Log.i(TAG, "loadMessages($chatId): ${messages.size} msgs")
+            if (verboseDebugLogs) Log.i(TAG, "loadMessages($chatId): ${messages.size} msgs")
             resolveReplyPreviews(chatId, messages)
         } catch (t: Throwable) {
             Log.e(TAG, "loadMessages failed: ${t.javaClass.simpleName} ${t.message}", t)
@@ -6211,6 +6263,45 @@ internal object TimBridge {
         return true
     }
 
+    /** 用 TIM 内置浏览器（QQBrowserDelegationActivity，TBS/X5，原生登录 Cookie）打开 URL。 */
+    fun openInTimBrowser(url: String): Boolean {
+        if (!isHost || url.isBlank()) return false
+        if (android.os.Looper.myLooper() == android.os.Looper.getMainLooper()) {
+            return openInTimBrowserOnMain(url)
+        }
+        mainHandler.post {
+            runCatching { openInTimBrowserOnMain(url) }
+                .onFailure { Log.w(TAG, "openInTimBrowser failed: ${it.javaClass.simpleName} ${it.message}") }
+        }
+        return true
+    }
+
+    private fun openInTimBrowserOnMain(url: String): Boolean {
+        val cl = hostClassLoader() ?: return false
+        val activity = hostActivity() ?: return false
+        return runCatching {
+            val browser = Class.forName(
+                "com.tencent.mobileqq.activity.QQBrowserDelegationActivity",
+                false,
+                cl,
+            )
+            val intent = Intent(activity, browser).apply {
+                putExtra("fling_action_key", 2)
+                putExtra("fling_code_key", activity.hashCode())
+                putExtra("useDefBackText", true)
+                putExtra("param_force_internal_browser", true)
+                putExtra("url", url)
+            }
+            activity.startActivity(intent)
+            Log.i(TAG, "openInTimBrowser: QQBrowserDelegationActivity url=${url.take(120)}")
+            true
+        }.getOrElse { t ->
+            Log.w(TAG, "openInTimBrowser: delegation failed ${t.javaClass.simpleName} ${t.message}")
+            // 兜底：JumpActivity / JumpAction / ACTION_VIEW
+            runCatching { openArkUrlOnMain(url) }.getOrDefault(false)
+        }
+    }
+
     private fun openArkUrlOnMain(url: String): Boolean {
         val cl = hostClassLoader() ?: run {
             Log.w(TAG, "openArkUrl: no host classloader")
@@ -6973,7 +7064,9 @@ internal object TimBridge {
             val (element, msgElementClass) = newMsgElement(cl, ELEMENT_TYPE_TEXT)
             msgElementClass.getMethod("setTextElement", textElementClass)
                 .invoke(element, textElement)
-            Log.i(TAG, "reply element ready: msg=$replyToMsgId uid=${replySenderUid.take(12)}")
+            if (verboseDebugLogs) {
+                Log.i(TAG, "reply element ready: msg=$replyToMsgId uid=${replySenderUid.take(12)}")
+            }
             sendElements(chatId, ArrayList<Any>().apply {
                 add(replyElement)
                 add(element)
@@ -8787,7 +8880,7 @@ internal object TimBridge {
         val recordSeq = (invokeGetter(record, "getMsgSeq") as? Number)?.toLong() ?: 0L
         val elements = invokeGetter(record, "getElements") as? List<*> ?: emptyList<Any?>()
         val (rawAtType, atMe) = resolveAtMe(record, elements)
-        if (rawAtType != 0 || atMe) {
+        if (verboseDebugLogs && (rawAtType != 0 || atMe)) {
             Log.i(
                 TAG,
                 "atMe: msg=$msgId chat=$chatId atType=$rawAtType atMe=$atMe " +
@@ -8798,7 +8891,7 @@ internal object TimBridge {
         probeDowngradeText(msgId, described, elements)
         // probe：map 出口实况（每消息一次）——type/elementId/path 全打，定位
         // 「图片 #170px」消息的真实形态与 pic thumb 触发条件为何不满足。
-        if (probeMapLogged.add(msgId)) {
+        if (verboseDebugLogs && probeMapLogged.add(msgId)) {
             // probe：bot 名称定位——四个名称字段 + uid/uin 实况（bot 的 nick 字段
             // 可能为空，需要知道真实数据在哪个字段/是否要另拉资料）。
             fun recordStr(name: String): String =
@@ -9318,6 +9411,7 @@ internal object TimBridge {
     private val probeLoggedApps = ConcurrentHashMap.newKeySet<String>()
 
     private fun probeDowngradeText(msgId: Long, described: ElementInfo, elements: List<*>) {
+        if (!verboseDebugLogs) return
         val texts = listOf(described.content, described.arkTitle, described.arkDesc, described.arkPrompt)
         val hit = texts.any {
             it.contains("最新版") || it.contains("升级") || it.contains("暂不支持") || it.contains("请到")
@@ -9334,6 +9428,7 @@ internal object TimBridge {
 
     /** 反射 dump 对象全部无参 getter（两层；bytes 解 UTF-8，防刷屏截断）。 */
     private fun probeDumpObject(tag: String, obj: Any?, depth: Int) {
+        if (!verboseDebugLogs) return
         if (obj == null || depth <= 0) return
         val cls = obj.javaClass
         val getters = cls.methods
@@ -9407,10 +9502,11 @@ internal object TimBridge {
         val app = arkText(root, "app").ifBlank { arkText(root, "appid") }
         // probe：lua 动态卡片/降级文案的线索——ArkElement 自身字段 dump（每 app 一次，
         // 找 bytesData 之外的 luaServiceId/luaName 等下发字段）+ raw 含关键线索时打全量。
-        if (app.isNotBlank() && probeLoggedApps.add("elem:$app")) {
+        if (verboseDebugLogs && app.isNotBlank() && probeLoggedApps.add("elem:$app")) {
             probeDumpObject("probe: ark element class msg=$msgId app=$app", ark, 2)
         }
-        if (listOf("lua", "最新版", "升级", "暂不支持").any { rawData.contains(it, ignoreCase = true) } &&
+        if (verboseDebugLogs &&
+            listOf("lua", "最新版", "升级", "暂不支持").any { rawData.contains(it, ignoreCase = true) } &&
             probeLoggedMsgs.add(-elementId)
         ) {
             Log.w(TAG, "probe: ark raw hit msg=$msgId app=$app len=${rawData.length} raw=${rawData.take(4000)}")
@@ -10614,12 +10710,14 @@ internal object TimBridge {
                 expired -> "原消息已失效"
                 else -> ""
             }
-            Log.i(
-                TAG,
-                "reply element: replayMsgId=$replayMsgId sourceId=$sourceMsgIdInRecords " +
-                    "seq=$seq revoke=$revokeType expired=$expired uid=${senderUid.take(8)} " +
-                    "text=${sourceText.take(30)}",
-            )
+            if (verboseDebugLogs) {
+                Log.i(
+                    TAG,
+                    "reply element: replayMsgId=$replayMsgId sourceId=$sourceMsgIdInRecords " +
+                        "seq=$seq revoke=$revokeType expired=$expired uid=${senderUid.take(8)} " +
+                        "text=${sourceText.take(30)}",
+                )
+            }
             return ReplyInfo(
                 msgId = effectiveMsgId,
                 seq = seq,
@@ -10756,11 +10854,13 @@ internal object TimBridge {
             method.invoke(service, contact, ArrayList(ids), callback)
             latch.await(6, TimeUnit.SECONDS)
             if (records.isEmpty()) {
-                Log.i(TAG, "fetchMessagesByIds($chatId): no records for $ids")
+                if (verboseDebugLogs) Log.i(TAG, "fetchMessagesByIds($chatId): no records for $ids")
                 return emptyMap()
             }
             val mapped = records.mapNotNull { mapMsgRecord(chatId, it) }
-            Log.i(TAG, "fetchMessagesByIds($chatId): fetched ${mapped.size}/${ids.size} for reply previews")
+            if (verboseDebugLogs) {
+                Log.i(TAG, "fetchMessagesByIds($chatId): fetched ${mapped.size}/${ids.size} for reply previews")
+            }
             mapped.associateBy { it.message.chatRecordMsgId }.mapValues { it.value.message }
         } catch (t: Throwable) {
             Log.w(TAG, "fetchMessagesByIds failed: ${t.javaClass.simpleName} ${t.message}")
@@ -10790,16 +10890,18 @@ internal object TimBridge {
             val remoteUrl = absoluteImageUrl(
                 pic?.let { invokeGetter(it, "getOriginImageUrl") } as? String,
             )
-            Log.i(
-                TAG,
-                "pic missing: msg=$msgId elem=$elementId " +
-                    "uuid=${(pic?.let { invokeGetter(it, "getFileUuid") } as? String)?.take(16)} " +
-                    "md5=${(pic?.let { invokeGetter(it, "getMd5HexStr") } as? String)?.take(16)} " +
-                    "size=${(pic?.let { invokeGetter(it, "getFileSize") } as? Number)?.toLong()} " +
-                    "url=${remoteUrl?.take(50)} " +
-                    "timCached=${timCachedPath?.take(60)} " +
-                    "thumbs=${(thumbs.orEmpty().keys)}",
-            )
+            if (verboseDebugLogs) {
+                Log.i(
+                    TAG,
+                    "pic missing: msg=$msgId elem=$elementId " +
+                        "uuid=${(pic?.let { invokeGetter(it, "getFileUuid") } as? String)?.take(16)} " +
+                        "md5=${(pic?.let { invokeGetter(it, "getMd5HexStr") } as? String)?.take(16)} " +
+                        "size=${(pic?.let { invokeGetter(it, "getFileSize") } as? Number)?.toLong()} " +
+                        "url=${remoteUrl?.take(50)} " +
+                        "timCached=${timCachedPath?.take(60)} " +
+                        "thumbs=${(thumbs.orEmpty().keys)}",
+                )
+            }
             if (remoteUrl != null) requestImageUrlDownload(msgId, elementId, remoteUrl)
         }
         val customDownloadPath = pendingRichMediaPaths["$msgId:$elementId"]
@@ -11235,7 +11337,9 @@ internal object TimBridge {
                         // 「[图片 #170px](url)」这类中文 alt 链接也是 bot md 残留形态
                         val sizeTag = Regex("#\\d+px").containsMatchIn(content)
                         if (mdHits >= 2 || pctHits >= 3 || imgHits >= 1 || sizeTag) {
-                            Log.w(TAG, "probe: text md raw msg=$msgId raw=${content.take(3000)}")
+                            if (verboseDebugLogs) {
+                                Log.w(TAG, "probe: text md raw msg=$msgId raw=${content.take(3000)}")
+                            }
                         }
                     }
                     if (!content.isNullOrBlank()) {
@@ -11480,7 +11584,9 @@ internal object TimBridge {
                     val md = invokeGetter(element, "getMarkdownElement")
                     val raw = (md?.let { invokeGetter(it, "getContent") } as? String).orEmpty()
                     if (raw.isNotBlank() && probeLoggedMsgs.add(-msgId)) {
-                        Log.w(TAG, "probe: markdown raw msg=$msgId len=${raw.length} raw=${raw.take(2000)}")
+                        if (verboseDebugLogs) {
+                            Log.w(TAG, "probe: markdown raw msg=$msgId len=${raw.length} raw=${raw.take(2000)}")
+                        }
                         probeDumpObject("probe: markdown element msg=$msgId", md, 2)
                     }
                     // 官方协议头（首段空链接 + percent 编码 JSON，如 [](%7B%22version%22%3A2%7D)）：
@@ -11630,7 +11736,9 @@ internal object TimBridge {
                         // 打印完整 MsgElement（含所有子元素字段），便于后续按真实类型补齐适配；
                         // element.toString() 对 NT 类常只是引用地址，改用 getter 结构化 dump。
                         Log.w(TAG, "unsupported msg element type=$elementType msg=$msgId")
-                        probeDumpObject("probe: unsupported elem type=$elementType msg=$msgId", element, 2)
+                        if (verboseDebugLogs) {
+                            probeDumpObject("probe: unsupported elem type=$elementType msg=$msgId", element, 2)
+                        }
                     }
                     // 少见元素至少给一个可读占位，避免整条消息只显示「[消息]」。
                     val readable = listOf(
@@ -11943,6 +12051,7 @@ internal object TimBridge {
     private val recordMediaProbeLogged = ConcurrentHashMap.newKeySet<String>()
 
     private fun logOnceRecordMedia(key: String, message: () -> String) {
+        if (!verboseDebugLogs) return
         if (recordMediaProbeLogged.size > 2_000) recordMediaProbeLogged.clear()
         if (recordMediaProbeLogged.add(key)) Log.i(TAG, message())
     }
@@ -25359,6 +25468,8 @@ internal class TimMessageSource : MessageSource {
         TimBridge.sendSystemFace(chatId, serverId, desc)
 
     override fun loadMessages(chatId: String): List<ChatMessage>? = TimBridge.loadMessages(chatId)
+
+    override fun openInTimBrowser(url: String): Boolean = TimBridge.openInTimBrowser(url)
 
     override fun clickRobotButton(
         chatId: String,
