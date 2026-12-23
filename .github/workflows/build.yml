@@ -20,11 +20,11 @@ jobs:
       - name: Grant execute permission for gradlew
         run: chmod +x gradlew
 
-      - name: Build Debug APK
-        run: ./gradlew assembleDebug
+      - name: Build Release APK
+        run: ./gradlew assembleRelease
 
       - name: Upload APK Artifact
         uses: actions/upload-artifact@v4
         with:
-          name: Material3TIM-Debug
-          path: app/build/outputs/apk/debug/*.apk
+          name: Material3TIM-Release
+          path: app/build/outputs/apk/release/*.apk
